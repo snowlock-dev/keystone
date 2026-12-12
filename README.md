@@ -54,6 +54,10 @@ validates it, and atomically commits it. If the data is invalid, it just gets re
 - *Cross-Tab Sync:* It uses `storage` events to keep tabs in sync, and background tabs pause their 
 note-saving to prevent overwrites.
 
+## Todo
+
+- [ ] Add daily repeated tasks to taskflow, pinned to the top
+- [ ] Add exports for errors into pdf's 
 
 ## Credits
 
