@@ -57,7 +57,7 @@ note-saving to prevent overwrites.
 ## Todo
 
 - [x] Add daily repeated tasks to taskflow, pinned to the top
-- [ ] Add exports for errors into pdf's 
+- [x] Add exports for errors into pdf's 
 - [ ] Add option for smart replacement for errors (i.e, pi turns into π, etc)
 
 ## Credits

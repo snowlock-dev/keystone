@@ -2670,6 +2670,226 @@ body.zen-mode .clock-hint {
   }
 }
 
+.pdf-generate-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.1rem;
+  border-radius: 10px;
+  border: none;
+  background: var(--item-active);
+  color: var(--accent);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.2s;
+}
+
+.pdf-generate-btn i {
+  font-size: 1.15rem;
+}
+
+.pdf-generate-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.pdf-generate-btn:active {
+  transform: scale(0.97);
+}
+
+.pdf-generate-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+  transform: none;
+}
+
+.pdf-generate-btn:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+.pdf-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  background: rgba(5, 5, 5, 0.78);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.pdf-overlay.open {
+  display: flex;
+}
+
+.pdf-modal {
+  width: min(980px, 100%);
+  height: min(92vh, 1100px);
+  background: var(--surface);
+  border: 2px solid var(--border);
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+
+.pdf-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 2px solid var(--border);
+}
+
+.pdf-modal-heading h3 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--fg);
+  line-height: 1.2;
+}
+
+.pdf-modal-heading span {
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+
+.pdf-icon-btn {
+  width: 2.5rem;
+  height: 2.5rem;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.1rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: all 0.2s;
+}
+
+.pdf-icon-btn:hover {
+  color: var(--fg);
+  border-color: #333;
+}
+
+.pdf-frame-wrap {
+  flex: 1;
+  min-height: 0;
+  background: #3d3d3d;
+  overflow: hidden;
+}
+
+.pdf-frame-wrap iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  display: block;
+  background: #3d3d3d;
+}
+
+.pdf-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1rem 1.25rem;
+  border-top: 2px solid var(--border);
+}
+
+.pdf-modal-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-left: auto;
+}
+
+.pdf-cancel-btn {
+  padding: 0.65rem 1.1rem;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.pdf-cancel-btn:hover {
+  color: var(--fg);
+  border-color: #333;
+}
+
+.pdf-save-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.65rem 1.25rem;
+  border-radius: 10px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.pdf-save-btn:hover:not(:disabled) {
+  background: #b86e3a;
+}
+
+.pdf-save-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.pdf-save-btn:disabled {
+  opacity: 0.5;
+  cursor: wait;
+}
+
+.pdf-save-btn:focus-visible,
+.pdf-cancel-btn:focus-visible,
+.pdf-icon-btn:focus-visible {
+  outline: 2px solid var(--fg);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .panel-header-row {
+    gap: 1rem;
+  }
+
+  .pdf-overlay {
+    padding: 0.75rem;
+  }
+
+  .pdf-modal-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .pdf-modal-actions {
+    margin-left: 0;
+  }
+
+  .pdf-cancel-btn,
+  .pdf-save-btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

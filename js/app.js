@@ -632,6 +632,16 @@ const DOM = {
   errorTakeawayInput:$('errorTakeawayInput'),
   errorSubjectFilters: $('errorSubjectFilters'),
   errorTypeFilters:    $('errorTypeFilters'),
+  generatePdfBtn:    $('generatePdfBtn'),
+
+  // PDF Preview
+  pdfOverlay:      $('pdfOverlay'),
+  pdfFrame:        $('pdfFrame'),
+  pdfModalTitle:   $('pdfModalTitle'),
+  pdfModalFile:    $('pdfModalFile'),
+  pdfPrintBtn:     $('pdfPrintBtn'),
+  pdfCloseBtn:     $('pdfCloseBtn'),
+  pdfCancelBtn:    $('pdfCancelBtn'),
 
   // Global Search
   gsOverlay:           $('gsOverlay'),
@@ -1671,6 +1681,530 @@ if (DOM.errorLogList) {
       Storage.removeError(deleteBtn.dataset.id);
       showToast('Error removed', 'neutral');
       renderErrorLog();
+    }
+  });
+}
+
+// --- PDF EXPORT (ERROR LOG) --- //
+
+function pdfFormatDate(value, long = false) {
+  const date = new Date(value);
+  if (isNaN(date.getTime())) return 'Unknown date';
+  return long
+    ? date.toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function pdfRoman(num) {
+  const table = [[10, 'X'], [9, 'IX'], [5, 'V'], [4, 'IV'], [1, 'I']];
+  let result = '';
+  let n = num;
+  for (const [value, glyph] of table) {
+    while (n >= value) { result += glyph; n -= value; }
+  }
+  return result || 'I';
+}
+
+function pdfTakeawayHtml(raw) {
+  if (!raw || !String(raw).trim()) return '<p class="empty">No takeaway recorded.</p>';
+  if (typeof marked !== 'undefined') {
+    try {
+      return marked.parse(raw);
+    } catch (err) {
+      console.error('Markdown parsing failed for PDF:', err);
+    }
+  }
+  return '<p>' + escapeHtml(raw).replace(/\n/g, '<br>') + '</p>';
+}
+
+function pdfStylesheet() {
+  return `
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      font-family: 'Liberation Serif', 'Times New Roman', Times, Georgia, serif;
+      color: #111111;
+      background: #ffffff;
+      font-size: 11pt;
+      line-height: 1.6;
+    }
+    @page {
+      size: A4;
+      margin: 20mm 19mm 20mm 19mm;
+      @bottom-left {
+        content: "Keystone — Error Log";
+        font-family: 'Liberation Serif', 'Times New Roman', serif;
+        font-style: italic;
+        font-size: 9pt;
+        color: #333333;
+      }
+      @bottom-center {
+        content: counter(page);
+        font-family: 'Liberation Serif', 'Times New Roman', serif;
+        font-size: 10pt;
+        color: #111111;
+      }
+    }
+    @media screen {
+      body { background: #3d3d3d; padding: 28px 16px 40px; }
+      .sheet {
+        width: 210mm;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 28px;
+      }
+      .intro, .subject {
+        background: #ffffff;
+        padding: 20mm 19mm 20mm 19mm;
+        min-height: 297mm;
+        box-shadow: 0 10px 44px rgba(0, 0, 0, 0.45);
+      }
+    }
+    @media print {
+      body { background: #ffffff; }
+      .sheet { display: block; width: auto; margin: 0; padding: 0; }
+    }
+    .title-block {
+      text-align: center;
+      border-top: 2.5px solid #111111;
+      border-bottom: 4px double #111111;
+      padding: 22px 10px 18px;
+      margin-bottom: 26px;
+    }
+    .title-block .eyebrow {
+      font-size: 9.5pt;
+      font-weight: 700;
+      letter-spacing: 0.34em;
+      text-transform: uppercase;
+    }
+    .title-block h1 {
+      font-size: 27pt;
+      font-weight: 700;
+      line-height: 1.15;
+      margin: 10px 0 6px;
+    }
+    .title-block .subtitle { font-style: italic; font-size: 11.5pt; color: #222222; }
+    .title-block .meta { font-size: 9.5pt; color: #333333; margin-top: 12px; }
+    .summary { text-align: center; margin-bottom: 10px; }
+    .summary .summary-line { font-size: 11.5pt; }
+    .summary .summary-range { font-style: italic; color: #333333; font-size: 10pt; margin-top: 2px; }
+    .breakdown { text-align: center; font-size: 10pt; color: #222222; margin-bottom: 26px; }
+    .toc { margin-bottom: 8px; }
+    .toc h2 {
+      text-align: center;
+      font-size: 12pt;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      border-bottom: 1px solid #111111;
+      padding-bottom: 6px;
+      margin-bottom: 12px;
+    }
+    .toc-row {
+      display: flex;
+      align-items: baseline;
+      padding: 2.5px 0;
+      font-size: 11pt;
+    }
+    .toc-row.subject-row {
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-size: 10.5pt;
+      margin-top: 10px;
+    }
+    .toc-row.chapter-row { padding-left: 22px; font-style: italic; color: #222222; }
+    .toc-row .leader {
+      flex: 1;
+      border-bottom: 1.5px dotted #777777;
+      margin: 0 10px;
+      transform: translateY(-3px);
+    }
+    .toc-row .count { white-space: nowrap; }
+    .toc-row.subject-row .count { font-weight: 700; }
+    .subject { margin-top: 26px; break-before: page; }
+    .subject:first-of-type { margin-top: 0; }
+    .subject-head {
+      text-align: center;
+      border-top: 1px solid #111111;
+      border-bottom: 4px double #111111;
+      padding: 14px 0 12px;
+      margin-bottom: 20px;
+      break-after: avoid;
+    }
+    .subject-head .numeral { font-style: italic; font-size: 13pt; color: #333333; }
+    .subject-head h2 {
+      font-size: 20pt;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      line-height: 1.2;
+      margin: 2px 0 4px;
+    }
+    .subject-head .subject-count { font-style: italic; font-size: 10pt; color: #333333; }
+    .chapter-head {
+      font-size: 13.5pt;
+      font-weight: 700;
+      font-style: italic;
+      color: #111111;
+      border-bottom: 1px solid #8c8c8c;
+      padding-bottom: 4px;
+      margin: 26px 0 14px;
+      break-after: avoid;
+    }
+    .entry {
+      margin-bottom: 26px;
+      padding-top: 16px;
+      border-top: 1px solid #d4d4d4;
+      break-inside: avoid;
+    }
+    .chapter-head + .entry {
+      border-top: none;
+      padding-top: 0;
+    }
+    .entry-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 16px;
+      margin-bottom: 6px;
+      break-after: avoid;
+    }
+    .entry-label {
+      font-size: 10pt;
+      font-weight: 700;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+    }
+    .entry-num { margin-right: 10px; letter-spacing: 0; }
+    .entry-date { font-style: italic; color: #333333; font-size: 10pt; white-space: nowrap; }
+    .takeaway {
+      font-size: 11pt;
+      line-height: 1.7;
+      color: #111111;
+      text-align: justify;
+      hyphens: auto;
+      border-left: 2px solid #a6a6a6;
+      padding-left: 16px;
+    }
+    .takeaway .empty { color: #555555; font-style: italic; }
+    .takeaway > *:first-child { margin-top: 0; }
+    .takeaway > *:last-child { margin-bottom: 0; }
+    .takeaway p { margin-bottom: 0.2em; }
+    .takeaway p + p { text-indent: 1.6em; }
+    .takeaway h1, .takeaway h2, .takeaway h3, .takeaway h4 {
+      font-weight: 700;
+      font-style: normal;
+      text-align: left;
+      margin: 0.9em 0 0.4em;
+      color: #111111;
+    }
+    .takeaway h1 { font-size: 12.5pt; letter-spacing: 0.02em; }
+    .takeaway h2 { font-size: 12pt; }
+    .takeaway h3 { font-size: 11.5pt; }
+    .takeaway h4 { font-size: 11pt; }
+    .takeaway hr {
+      border: none;
+      border-top: 1px solid #8a8a8a;
+      width: 42%;
+      margin: 1.1em auto;
+    }
+    .takeaway ul, .takeaway ol { margin-left: 1.4em; margin-bottom: 0.6em; }
+    .takeaway ul { list-style-type: disc; }
+    .takeaway ol { list-style-type: decimal; }
+    .takeaway li { margin-bottom: 0.3em; }
+    .takeaway a { color: #111111; }
+    .takeaway code {
+      background: #f4f4f4;
+      border: 1px solid #cccccc;
+      color: #111111;
+      padding: 0 4px;
+      border-radius: 2px;
+      font-family: 'Liberation Mono', 'Courier New', monospace;
+      font-size: 0.9em;
+    }
+    .takeaway pre {
+      background: #f7f7f5;
+      border: 1px solid #b8b8b8;
+      border-radius: 2px;
+      padding: 10px 12px;
+      margin-bottom: 0.7em;
+      white-space: pre-wrap;
+      word-break: break-word;
+      text-align: left;
+    }
+    .takeaway pre code { background: transparent; border: none; padding: 0; color: #111111; }
+    .takeaway blockquote {
+      border-left: none;
+      padding-left: 18px;
+      font-style: italic;
+      color: #222222;
+      margin-bottom: 0.7em;
+      text-align: left;
+    }
+    .takeaway table { border-collapse: collapse; margin-bottom: 0.8em; }
+    .takeaway th, .takeaway td {
+      border: 1px solid #999999;
+      padding: 5px 8px;
+      font-size: 10pt;
+      text-align: left;
+    }
+    .takeaway th { background: #eeeeee; font-weight: 700; }
+    .takeaway img { max-width: 100%; }
+    .end-note {
+      text-align: center;
+      color: #111111;
+      font-size: 13pt;
+      letter-spacing: 0.35em;
+      margin-top: 34px;
+    }
+  `;
+}
+
+function buildErrorLogPdf(errors) {
+  const subjectLabel = errFilterSubject === 'all'
+    ? 'All subjects'
+    : subjectByKey(errFilterSubject).name;
+  const typeLabel = errFilterType === 'all' ? 'All error types' : errFilterType;
+
+  // Group: subject (in SUBJECTS order) -> chapter -> errors (earliest first)
+  const bySubject = new Map();
+  errors.forEach(err => {
+    if (!bySubject.has(err.subject)) bySubject.set(err.subject, []);
+    bySubject.get(err.subject).push(err);
+  });
+
+  const subjectKeys = SUBJECTS.map(s => s.key)
+    .filter(key => bySubject.has(key))
+    .concat([...bySubject.keys()].filter(key => !SUBJECTS.some(s => s.key === key)));
+
+  const structure = subjectKeys.map(key => {
+    const byChapter = new Map();
+    bySubject.get(key).forEach(err => {
+      const chapter = (err.chapter || 'Untitled').trim() || 'Untitled';
+      if (!byChapter.has(chapter)) byChapter.set(chapter, []);
+      byChapter.get(chapter).push(err);
+    });
+    const chapters = [...byChapter.entries()].map(([name, items]) => ({
+      name,
+      items: items.slice().sort((a, b) => new Date(a.date) - new Date(b.date))
+    }));
+    chapters.sort((a, b) => {
+      const latest = list => Math.max(...list.map(e => new Date(e.date).getTime() || 0));
+      return latest(b.items) - latest(a.items);
+    });
+    return { key, subject: subjectByKey(key), chapters, count: bySubject.get(key).length };
+  });
+
+  const chapterCount = structure.reduce((sum, s) => sum + s.chapters.length, 0);
+  const times = errors.map(e => new Date(e.date).getTime()).filter(t => !isNaN(t));
+  const minDate = times.length ? pdfFormatDate(new Date(Math.min(...times))) : null;
+  const maxDate = times.length ? pdfFormatDate(new Date(Math.max(...times))) : null;
+  const dateRange = !times.length ? '—' : (minDate === maxDate ? minDate : `${minDate} – ${maxDate}`);
+
+  const typeCounts = new Map();
+  errors.forEach(e => typeCounts.set(e.errorType, (typeCounts.get(e.errorType) || 0) + 1));
+  const breakdown = [...typeCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, count]) => `<em>${escapeHtml(type)}</em> ×${count}`)
+    .join(' &nbsp;·&nbsp; ');
+
+  const tocHtml = structure.map(group => `
+    <div class="toc-row subject-row">
+      <span>${escapeHtml(group.subject.name)}</span>
+      <span class="leader"></span>
+      <span class="count">${group.count} mistake${group.count !== 1 ? 's' : ''}</span>
+    </div>
+    ${group.chapters.map(ch => `
+      <div class="toc-row chapter-row">
+        <span>${escapeHtml(ch.name)}</span>
+        <span class="leader"></span>
+        <span class="count">${ch.items.length}</span>
+      </div>`).join('')}`).join('');
+
+  let entryNum = 0;
+  const bodyHtml = structure.map((group, groupIndex) => {
+    const chaptersHtml = group.chapters.map(ch => `
+      <h3 class="chapter-head">${escapeHtml(ch.name)}</h3>
+      ${ch.items.map(err => {
+        entryNum++;
+        return `
+        <article class="entry">
+          <div class="entry-meta">
+            <span class="entry-label"><span class="entry-num">${entryNum}.</span>${escapeHtml(err.errorType)}</span>
+            <span class="entry-date">${pdfFormatDate(err.date, true)}</span>
+          </div>
+          <div class="takeaway">${pdfTakeawayHtml(err.takeaway)}</div>
+        </article>`;
+      }).join('')}`).join('');
+
+    return `
+    <section class="subject">
+      <div class="subject-head">
+        <div class="numeral">${pdfRoman(groupIndex + 1)}.</div>
+        <h2>${escapeHtml(group.subject.name)}</h2>
+        <div class="subject-count">${group.count} mistake${group.count !== 1 ? 's' : ''} · ${group.chapters.length} chapter${group.chapters.length !== 1 ? 's' : ''}</div>
+      </div>
+      ${chaptersHtml}
+      ${groupIndex === structure.length - 1 ? '<p class="end-note">•••</p>' : ''}
+    </section>`;
+  }).join('');
+
+  const filenameBase = `keystone-errors-${dayKey(new Date())}`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${escapeHtml(filenameBase)}</title>
+<style>${pdfStylesheet()}</style>
+</head>
+<body>
+<main class="sheet">
+  <section class="intro">
+  <header class="title-block">
+    <div class="eyebrow">Keystone</div>
+    <h1>Error Log</h1>
+    <p class="subtitle">Every mistake, distilled into a takeaway worth remembering.</p>
+    <p class="meta">Generated ${pdfFormatDate(new Date(), true)} &nbsp;·&nbsp; ${escapeHtml(subjectLabel)} &nbsp;·&nbsp; ${escapeHtml(typeLabel)}</p>
+  </header>
+
+  <div class="summary">
+    <p class="summary-line"><strong>${errors.length}</strong> mistakes &nbsp;·&nbsp; <strong>${structure.length}</strong> subjects &nbsp;·&nbsp; <strong>${chapterCount}</strong> chapters</p>
+    ${dateRange !== '—' ? `<p class="summary-range">Entries from ${escapeHtml(dateRange)}</p>` : ''}
+  </div>
+  <p class="breakdown">By error type — ${breakdown}</p>
+
+  <nav class="toc">
+    <h2>Contents</h2>
+    ${tocHtml}
+  </nav>
+  </section>
+
+  ${bodyHtml}
+</main>
+</body>
+</html>`;
+
+  return { html, filenameBase, title: 'Error Log' };
+}
+
+function openPdfPreview(pdf) {
+  if (!DOM.pdfOverlay || !DOM.pdfFrame) return;
+  DOM.pdfModalTitle.textContent = pdf.title;
+  DOM.pdfModalFile.textContent = `${pdf.filenameBase}.pdf`;
+  DOM.pdfPrintBtn.disabled = true;
+  DOM.pdfOverlay.classList.add('open');
+  DOM.pdfOverlay.setAttribute('aria-hidden', 'false');
+  document.body.style.overflow = 'hidden';
+  DOM.pdfFrame.srcdoc = pdf.html;
+}
+
+function closePdfPreview() {
+  if (!DOM.pdfOverlay) return;
+  DOM.pdfOverlay.classList.remove('open');
+  DOM.pdfOverlay.setAttribute('aria-hidden', 'true');
+  document.body.style.overflow = '';
+  if (DOM.pdfFrame) DOM.pdfFrame.srcdoc = '';
+  if (DOM.generatePdfBtn) DOM.generatePdfBtn.focus();
+}
+
+if (DOM.pdfFrame) {
+  DOM.pdfFrame.addEventListener('load', async () => {
+    const frameWindow = DOM.pdfFrame.contentWindow;
+    if (!frameWindow || !DOM.pdfOverlay.classList.contains('open')) return;
+    try {
+      await frameWindow.document.fonts.ready;
+    } catch (err) { /* fonts are best-effort */ }
+    DOM.pdfPrintBtn.disabled = false;
+    frameWindow.addEventListener('afterprint', closePdfPreview);
+  });
+}
+
+function printGeneratedPdf(html) {
+  // Print from a window opened at the app's real URL (instead of the srcdoc
+  // iframe) so the browser-added URL corner reads the site URL, not
+  // "about:srcdoc". Returns false when the popup was blocked.
+  const printWindow = window.open(location.origin + location.pathname, '_blank');
+  if (!printWindow) return false;
+
+  let started = false;
+  const start = async () => {
+    if (started) return;
+    started = true;
+    try {
+      printWindow.document.open();
+      printWindow.document.write(html);
+      printWindow.document.close();
+      await printWindow.document.fonts.ready;
+    } catch (err) { /* fall through to the print attempt */ }
+    printWindow.addEventListener('afterprint', () => {
+      printWindow.close();
+      closePdfPreview();
+    });
+    printWindow.focus();
+    printWindow.print();
+  };
+
+  if (printWindow.document.readyState === 'complete') start();
+  else printWindow.addEventListener('load', start, { once: true });
+  setTimeout(() => {
+    if (!started && printWindow.document.readyState === 'complete') start();
+  }, 1500);
+  return true;
+}
+
+if (DOM.pdfPrintBtn) {
+  DOM.pdfPrintBtn.addEventListener('click', () => {
+    const frameWindow = DOM.pdfFrame && DOM.pdfFrame.contentWindow;
+    if (!frameWindow) return;
+    const html = '<!DOCTYPE html>\n' + frameWindow.document.documentElement.outerHTML;
+    if (!printGeneratedPdf(html)) {
+      // Popup blocked: fall back to printing the preview iframe directly.
+      frameWindow.focus();
+      frameWindow.print();
+    }
+  });
+}
+
+if (DOM.pdfCloseBtn) DOM.pdfCloseBtn.addEventListener('click', closePdfPreview);
+if (DOM.pdfCancelBtn) DOM.pdfCancelBtn.addEventListener('click', closePdfPreview);
+if (DOM.pdfOverlay) {
+  DOM.pdfOverlay.addEventListener('click', (e) => {
+    if (e.target === DOM.pdfOverlay) closePdfPreview();
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && DOM.pdfOverlay && DOM.pdfOverlay.classList.contains('open')) {
+    closePdfPreview();
+  }
+});
+
+if (DOM.generatePdfBtn) {
+  DOM.generatePdfBtn.addEventListener('click', () => {
+    let errors = Storage.getErrors();
+    if (errFilterSubject !== 'all') errors = errors.filter(e => e.subject === errFilterSubject);
+    if (errFilterType !== 'all') errors = errors.filter(e => e.errorType === errFilterType);
+
+    if (!errors.length) {
+      showToast('No errors match the current filters', 'neutral');
+      return;
+    }
+
+    const labelEl = DOM.generatePdfBtn.querySelector('span');
+    const originalLabel = labelEl ? labelEl.textContent : '';
+    DOM.generatePdfBtn.disabled = true;
+    if (labelEl) labelEl.textContent = 'Generating…';
+
+    try {
+      openPdfPreview(buildErrorLogPdf(errors));
+    } catch (err) {
+      console.error('PDF generation failed:', err);
+      showToast('Failed to generate PDF', 'error');
+    } finally {
+      DOM.generatePdfBtn.disabled = false;
+      if (labelEl) labelEl.textContent = originalLabel;
     }
   });
 }

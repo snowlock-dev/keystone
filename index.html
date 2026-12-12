@@ -414,6 +414,10 @@
           <div class="tracker-panel" style="margin-top: 2rem;">
             <div class="panel-header-row" style="margin-bottom: 2rem;">
               <h2 class="panel-title" style="margin-bottom: 0; font-size: 1.2rem;">Recent Mistakes</h2>
+              <button type="button" class="pdf-generate-btn" id="generatePdfBtn" title="Generate a PDF of the currently filtered error log">
+                <i class="ph-fill ph-file-pdf"></i>
+                <span>Generate PDF</span>
+              </button>
             </div>
           
             <div class="error-filters">
@@ -447,6 +451,28 @@
         <div class="gs-footer-spacer"></div>
         <span class="gs-hint">!t tasks</span>
         <span class="gs-hint">!e errors</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF Preview Modal -->
+  <div class="pdf-overlay" id="pdfOverlay" aria-hidden="true">
+    <div class="pdf-modal" role="dialog" aria-modal="true" aria-label="PDF preview">
+      <div class="pdf-modal-header">
+        <div class="pdf-modal-heading">
+          <h3 id="pdfModalTitle">Error Log</h3>
+          <span id="pdfModalFile">keystone-errors.pdf</span>
+        </div>
+        <button class="pdf-icon-btn" id="pdfCloseBtn" aria-label="Close PDF preview"><i class="ph ph-x"></i></button>
+      </div>
+      <div class="pdf-frame-wrap">
+        <iframe id="pdfFrame" title="PDF document preview"></iframe>
+      </div>
+      <div class="pdf-modal-footer">
+        <div class="pdf-modal-actions">
+          <button class="pdf-cancel-btn" id="pdfCancelBtn">Cancel</button>
+          <button class="pdf-save-btn" id="pdfPrintBtn" disabled><i class="ph ph-printer"></i> Save as PDF</button>
+        </div>
       </div>
     </div>
   </div>
