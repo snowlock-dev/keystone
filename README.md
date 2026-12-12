@@ -22,37 +22,24 @@ It was built to bring together task management,  notes, and analytics into one w
 
 > [!IMPORTANT]
 >
-> Since Keystone is made to fill my own needs, feature 
-> updates break older backups. If you want to use this project
-> I highly recommend making a fork
-> (backward compatibility for legacy data isn't guarenteed!)
+> Since Keystone is made for my own needs, feature 
+> updates coudl break older backups. If you want to use this project
+> I recommend making a fork (backward compatibility
+> for legacy data isn't guarenteed!)
 
 
 ## Usage
 
 1. Using the web version: [Keystone](https://keystone-snowlock.web.app)
-2. Locally: CLone the repo and start a http server (`python -m http.server 8000`). 
+2. Locally: Clone the repo and start a http server (`python -m http.server 8000`). 
 Then visit it on any browser (`localhost:8000`)
 
 ## Keyboard Shortcuts
 1. `Ctrl/Cmd + K`: Opens Global Search
 2. `Ctrl/Cmd + 1-5`: Jumping between sections
-3. `←-/-→`: Moving through months in calendar & days in taskflow
+3. `← & →`: Moving through months in calendar & days in taskflow
 4. `/`: Focuses the task input in TaskFlow
 5. `Esc`: Closes modals or kicks you out of Zen Mode
-
-
-## Architecture
-It's all vanilla JS and completely local-first using `localStorage`:
-
-- *Crash-Safe Atomic Writes:* To make sure that no data gets lost by crashes and such, keystone 
-writes to a `_tmp` key first, validates it, and only then swaps it in.
-
-- *Transactional State:* A `Storage.transaction()` method that clones the state, modifies it, 
-validates it, and atomically commits it. If the data is invalid, it just gets rejected.
-
-- *Cross-Tab Sync:* It uses `storage` events to keep tabs in sync, and background tabs pause their 
-note-saving to prevent overwrites.
 
 ## Todo
 
