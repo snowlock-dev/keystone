@@ -156,7 +156,10 @@ function validateData(data) {
   for (const day of Object.values(data.tracker.days)) {
     if (!day || typeof day !== "object") return false;
     if (!Array.isArray(day.todos)) return false;
+    if (day.dailyStatus !== undefined && (day.dailyStatus === null || typeof day.dailyStatus !== "object")) return false;
   }
+
+  if (!Array.isArray(data.tracker.dailyTasks)) return false;
 
   if (!Array.isArray(data.tests)) return false;
   if (!Array.isArray(data.errors)) return false;
@@ -174,7 +177,7 @@ const Storage = {
     return {
       version: 1,
       notes: { content: "" },
-      tracker: { days: {} },
+      tracker: { days: {}, dailyTasks: [] },
       deadline: { date: null, label: 'Until deadline' },
       globalTodos: [],
       tests: [],
@@ -245,11 +248,31 @@ const Storage = {
     // Tracker
     // Only daily todos are kept; legacy session/question data is ignored.
     if (data.tracker && typeof data.tracker === "object") {
+      // Daily task definitions (shared by every day)
+      normalized.tracker.dailyTasks = [];
+      if (Array.isArray(data.tracker.dailyTasks)) {
+        const seenDailyIds = new Set();
+        normalized.tracker.dailyTasks = data.tracker.dailyTasks
+          .filter(t => t && typeof t === "object")
+          .map(t => ({
+            id:        typeof t.id === "string" && t.id.trim() !== "" ? t.id : generateId(),
+            text:      typeof t.text === "string" ? t.text : "",
+            createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
+          }))
+          .filter(t => {
+            if (t.text.trim() === "" || seenDailyIds.has(t.id)) return false;
+            seenDailyIds.add(t.id);
+            return true;
+          });
+      }
+
+      const validDailyIds = new Set(normalized.tracker.dailyTasks.map(t => t.id));
+
       if (data.tracker.days && typeof data.tracker.days === "object") {
         normalized.tracker.days = {};
 
         for (const [dayKey, day] of Object.entries(data.tracker.days)) {
-          normalized.tracker.days[dayKey] = { todos: [] };
+          normalized.tracker.days[dayKey] = { todos: [], dailyStatus: {} };
 
           // Todos
           if (Array.isArray(day.todos)) {
@@ -262,6 +285,15 @@ const Storage = {
                 createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
               }))
               .filter(t => t.text.trim() !== "");
+          }
+
+          // Per-day completion status for recurring daily tasks
+          if (day.dailyStatus && typeof day.dailyStatus === "object") {
+            for (const [taskId, completed] of Object.entries(day.dailyStatus)) {
+              if (validDailyIds.has(taskId) && completed === true) {
+                normalized.tracker.days[dayKey].dailyStatus[taskId] = true;
+              }
+            }
           }
         }
       }
@@ -403,10 +435,11 @@ const Storage = {
   _ensureDayInDraft(draft, date) {
     const key  = dayKey(date);
     if (!draft.tracker.days[key]) {
-      draft.tracker.days[key] = { todos: [] };
+      draft.tracker.days[key] = { todos: [], dailyStatus: {} };
     }
     // Safety fallbacks for older save formats
     if (!draft.tracker.days[key].todos) draft.tracker.days[key].todos = [];
+    if (!draft.tracker.days[key].dailyStatus) draft.tracker.days[key].dailyStatus = {};
     return draft.tracker.days[key];
   },
 
@@ -417,6 +450,51 @@ const Storage = {
   },
   setTodos(date, todos) {
     return this.transaction(draft => { this._ensureDayInDraft(draft, date).todos = todos; });
+  },
+
+  // -- Recurring Daily Tasks ------
+  getDailyTasks() { return deepClone(this.read().tracker.dailyTasks || []); },
+  addDailyTask(task) {
+    return this.transaction(draft => {
+      if (!Array.isArray(draft.tracker.dailyTasks)) draft.tracker.dailyTasks = [];
+      draft.tracker.dailyTasks.unshift(task);
+    });
+  },
+  updateDailyTask(id, text) {
+    return this.transaction(draft => {
+      const task = (draft.tracker.dailyTasks || []).find(t => t.id === id);
+      if (!task) return false;
+      task.text = text;
+      return true;
+    });
+  },
+  removeDailyTask(id) {
+    return this.transaction(draft => {
+      const tasks = draft.tracker.dailyTasks || [];
+      const before = tasks.length;
+      draft.tracker.dailyTasks = tasks.filter(t => t.id !== id);
+      if (draft.tracker.dailyTasks.length === before) return false;
+
+      // Remove this task's per-day status from every day
+      for (const day of Object.values(draft.tracker.days || {})) {
+        if (day.dailyStatus && day.dailyStatus[id]) delete day.dailyStatus[id];
+      }
+      return true;
+    });
+  },
+  getDailyStatus(date) {
+    const day = this.read().tracker.days[dayKey(date)];
+    return day && day.dailyStatus ? deepClone(day.dailyStatus) : {};
+  },
+  setDailyTaskStatus(date, id, completed) {
+    return this.transaction(draft => {
+      // Never record status for a task that no longer exists
+      if (!(draft.tracker.dailyTasks || []).some(t => t.id === id)) return false;
+      const day = this._ensureDayInDraft(draft, date);
+      if (completed) day.dailyStatus[id] = true;
+      else delete day.dailyStatus[id];
+      return true;
+    });
   },
 
   // -- Tests ----
@@ -505,6 +583,9 @@ const DOM = {
   todayChip:          $('todayChip'),
   contentArea:        $('contentArea'),
   filterTabs:         document.querySelectorAll('#dailyFlowContainer .filter-tabs .filter-tab'),
+
+  dailyTaskAddBtn:    $('dailyTaskAddBtn'),
+  dailyTaskList:      $('dailyTaskList'),
 
   tabDailyFlow:       $('tabDailyFlow'),
   tabTaskset:         $('tabTaskset'),
@@ -1768,6 +1849,10 @@ function play100Sfx() {
 
 // --- STATE --- //
 let tfTodos = [];
+let tfDailyTasks = [];
+let tfDailyStatus = {};
+let tfDailyEditingId = null;
+let tfNewDailyTaskId = null;
 let tfCurrentFilter = 'all';
 let tfEditingId = null;
 let tfSelectedYear = 0;
@@ -1808,7 +1893,7 @@ function tfSwitchDay() {
     if (finished) return;
     finished = true;
     tfLoadTodos();
-    tfEditingId = null; tfCurrentFilter = 'all';
+    tfEditingId = null; tfDailyEditingId = null; tfNewDailyTaskId = null; tfCurrentFilter = 'all';
     DOM.filterTabs.forEach((t) => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
     if (DOM.filterTabs[0]) { DOM.filterTabs[0].classList.add('active'); DOM.filterTabs[0].setAttribute('aria-selected', 'true'); }
     tfUpdateDateDisplay();
@@ -1840,7 +1925,11 @@ function tfUpdateDateDisplay() {
   DOM.dayDateEl.classList.toggle('is-today', tfIsToday());
 }
 
-function tfLoadTodos() { tfTodos = Storage.getTodos(tfSelectedDate()); }
+function tfLoadTodos() {
+  tfTodos = Storage.getTodos(tfSelectedDate());
+  tfDailyTasks = Storage.getDailyTasks();
+  tfDailyStatus = Storage.getDailyStatus(tfSelectedDate());
+}
 function tfSaveTodos() { Storage.setTodos(tfSelectedDate(), tfTodos); }
 function tfGetFilteredTodos() {
   switch (tfCurrentFilter) {
@@ -1869,6 +1958,7 @@ function tfRender() {
   }
 
   DOM.clearCompletedBtn.style.display = completedTodos.length > 0 ? 'inline-flex' : 'none';
+  tfRenderDailyTasks();
   DOM.todoList.innerHTML = '';
 
   if (filtered.length === 0) {
@@ -2020,6 +2110,182 @@ function tfClearCompleted() {
   showToast(`${count} task${count !== 1 ? 's' : ''} cleared`, 'neutral');
 }
 
+// --- RECURRING DAILY TASKS --- //
+function tfRenderDailyTasks() {
+  const listEl = DOM.dailyTaskList;
+  if (!listEl) return;
+
+  listEl.innerHTML = '';
+
+  if (tfDailyTasks.length === 0) return;
+
+  tfDailyTasks.forEach((task, index) => {
+    const isEditing = tfDailyEditingId === task.id;
+    const done = !!tfDailyStatus[task.id];
+    const item = document.createElement('div');
+    item.className = 'todo-item daily-task-item' + (done ? ' completed' : '');
+    item.style.animationDelay = Math.min(index * 0.04, 0.4) + 's';
+    item.dataset.id = task.id;
+
+    if (isEditing) {
+      // A brand-new, unsaved task has nothing in storage to toggle yet.
+      const checkboxDisabled = task.id === tfNewDailyTaskId;
+      item.innerHTML = `
+        <div class="checkbox-wrapper"${checkboxDisabled ? ' title="Save the task first"' : ''}>
+          <input type="checkbox" ${done ? 'checked' : ''} ${checkboxDisabled ? 'disabled' : ''} aria-label="Mark daily task complete">
+          <div class="checkbox-visual"><svg viewBox="0 0 16 16"><polyline points="3.5 8 6.5 11 12.5 5"/></svg></div>
+        </div>
+        <input type="text" class="edit-input" value="${escapeAttr(task.text)}" maxlength="200" aria-label="Daily task text">
+        <div class="todo-actions" style="opacity:1">
+          <button class="action-btn save-btn" aria-label="Save daily task" title="Save"><i class="ph ph-check"></i></button>
+          <button class="action-btn cancel-btn" aria-label="Cancel daily task" title="Cancel"><i class="ph ph-x"></i></button>
+        </div>`;
+    } else {
+      item.innerHTML = `
+        <div class="checkbox-wrapper">
+          <input type="checkbox" ${done ? 'checked' : ''} aria-label="Mark daily task complete">
+          <div class="checkbox-visual"><svg viewBox="0 0 16 16"><polyline points="3.5 8 6.5 11 12.5 5"/></svg></div>
+        </div>
+        <span class="todo-text">${escapeHtml(task.text)}</span>
+        <div class="todo-actions">
+          <button class="action-btn edit-btn" aria-label="Edit daily task" title="Edit"><i class="ph ph-pencil-simple"></i></button>
+          <button class="action-btn delete" aria-label="Delete daily task" title="Delete"><i class="ph ph-trash"></i></button>
+        </div>`;
+    }
+
+    listEl.appendChild(item);
+
+    const checkbox = item.querySelector('input[type="checkbox"]');
+    checkbox.addEventListener('change', () => tfToggleDailyTask(task.id));
+
+    if (isEditing) {
+      const editInput = item.querySelector('.edit-input');
+      const saveBtn = item.querySelector('.save-btn');
+      const cancelBtn = item.querySelector('.cancel-btn');
+
+      requestAnimationFrame(() => {
+        editInput.focus();
+        editInput.setSelectionRange(editInput.value.length, editInput.value.length);
+      });
+
+      const finish = () => {
+        const newText = editInput.value.trim();
+        const isNew = task.id === tfNewDailyTaskId;
+
+        if (isNew) {
+          if (newText) {
+            task.text = newText;
+            if (!Storage.addDailyTask(task)) return;
+            tfNewDailyTaskId = null;
+            showToast('Daily task added', 'success');
+          } else {
+            tfDailyTasks = tfDailyTasks.filter(t => t.id !== task.id);
+            tfNewDailyTaskId = null;
+          }
+        } else if (newText && newText !== task.text) {
+          const saved = Storage.updateDailyTask(task.id, newText);
+          if (saved) {
+            task.text = newText;
+            showToast('Daily task updated', 'success');
+          }
+        }
+
+        tfDailyEditingId = null;
+        tfRender();
+      };
+
+      const cancel = () => {
+        if (task.id === tfNewDailyTaskId) {
+          tfDailyTasks = tfDailyTasks.filter(t => t.id !== task.id);
+          tfNewDailyTaskId = null;
+        }
+        if (tfDailyEditingId === task.id) tfDailyEditingId = null;
+        tfRender();
+      };
+
+      // A newly added task only lives while its editor has focus.
+      // If the user clicks away without saving, discard it.
+      if (task.id === tfNewDailyTaskId) {
+        editInput.addEventListener('blur', () => {
+          setTimeout(() => {
+            if (task.id !== tfNewDailyTaskId) return;
+            const active = document.activeElement;
+            if (active && item.contains(active)) return;
+            cancel();
+          }, 120);
+        });
+      }
+
+      editInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); finish(); }
+        if (e.key === 'Escape') cancel();
+      });
+
+      saveBtn.addEventListener('click', finish);
+      cancelBtn.addEventListener('click', cancel);
+    } else {
+      const editBtn = item.querySelector('.edit-btn');
+      if (editBtn) editBtn.addEventListener('click', () => { tfDailyEditingId = task.id; tfRender(); });
+
+      const deleteBtn = item.querySelector('.action-btn.delete');
+      if (deleteBtn) {
+        deleteBtn.addEventListener('click', () => {
+          item.classList.add('removing');
+          setTimeout(() => tfDeleteDailyTask(task.id), 300);
+        });
+      }
+    }
+  });
+}
+
+function tfStartNewDailyTask() {
+  // Keep the current editor focused instead of discarding an in-progress edit
+  if (tfDailyEditingId !== null) {
+    const activeInput = DOM.dailyTaskList && DOM.dailyTaskList.querySelector('.edit-input');
+    if (activeInput) {
+      activeInput.focus();
+      return;
+    }
+    // The editor vanished (e.g. a cross-tab sync replaced the list while
+    // editing); drop the stale state so the button keeps working.
+    tfDailyEditingId = null;
+    tfNewDailyTaskId = null;
+  }
+
+  const task = { id: generateId(), text: '', createdAt: Date.now() };
+  tfNewDailyTaskId = task.id;
+  tfDailyTasks.unshift(task);
+  tfDailyEditingId = task.id;
+  tfRender();
+}
+
+function tfToggleDailyTask(id) {
+  const next = !tfDailyStatus[id];
+  if (!Storage.setDailyTaskStatus(tfSelectedDate(), id, next)) return;
+
+  if (next) {
+    tfDailyStatus[id] = true;
+    playCompletionSfx();
+  } else {
+    delete tfDailyStatus[id];
+  }
+  tfRender();
+}
+
+function tfDeleteDailyTask(id) {
+  if (!Storage.removeDailyTask(id)) {
+    tfLoadTodos();
+    tfRender();
+    return;
+  }
+
+  tfDailyTasks = tfDailyTasks.filter(t => t.id !== id);
+  delete tfDailyStatus[id];
+  if (tfDailyEditingId === id) tfDailyEditingId = null;
+  tfRender();
+  showToast('Daily task removed', 'neutral');
+}
+
 function initCustomDropdowns() {
     // 1. Accessibility for existing popovers
     document.querySelectorAll('[popovertarget]').forEach(trigger => {
@@ -2068,6 +2334,7 @@ function initTaskflow() {
 if (DOM.addBtn) DOM.addBtn.addEventListener('click', tfAddTodo);
 if (DOM.todoInput) DOM.todoInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tfAddTodo(); });
 if (DOM.clearCompletedBtn) DOM.clearCompletedBtn.addEventListener('click', tfClearCompleted);
+if (DOM.dailyTaskAddBtn) DOM.dailyTaskAddBtn.addEventListener('click', tfStartNewDailyTask);
 
 const prevDayEl = document.getElementById('prevDay');
 const nextDayEl = document.getElementById('nextDay');

@@ -1271,6 +1271,102 @@ button:disabled {
   margin-bottom: 2rem;
 }
 
+/* Daily (recurring) tasks panel */
+.tracker-panel.daily-task-panel {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.daily-task-panel {
+  padding: 1.25rem 1.5rem 1.5rem;
+}
+
+.daily-task-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.9rem;
+}
+
+.daily-task-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+
+.daily-task-add-btn {
+  width: 1.85rem;
+  height: 1.85rem;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+
+.daily-task-add-btn:hover {
+  color: var(--fg);
+  border-color: #3A3A3A;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.daily-task-add-btn:active {
+  transform: scale(0.96);
+}
+
+.daily-task-add-btn:focus-visible {
+  outline: 2px solid #555;
+  outline-offset: 2px;
+}
+
+.daily-task-panel .todo-item {
+  background: var(--surface);
+  border-color: var(--border);
+  padding: 0.55rem 1rem;
+}
+
+.daily-task-panel .todo-item:hover {
+  border-color: #3A3A3A;
+}
+
+.daily-task-panel .checkbox-visual {
+  border-color: var(--border);
+}
+
+.daily-task-panel .checkbox-wrapper input:disabled {
+  cursor: default;
+}
+
+.daily-task-panel .action-btn {
+  width: 30px;
+  height: 30px;
+}
+
+.daily-task-panel .action-btn.edit-btn,
+.daily-task-panel .action-btn.delete {
+  font-size: 1.2rem;
+}
+
+.daily-task-panel .edit-input {
+  background: var(--surface);
+  border-color: #3A3A3A;
+  box-shadow: none;
+}
+
+.daily-task-panel .edit-input:focus {
+  border-color: #3A3A3A;
+  box-shadow: none;
+}
+
 .panel-title, .form-label {
   font-size: 0.9rem; 
   color: var(--muted);
