@@ -45,7 +45,7 @@ Then visit it on any browser (`localhost:8000`)
 
 - [x] Add daily repeated tasks to taskflow, pinned to the top
 - [x] Add exports for errors into pdf's 
-- [ ] Add option for smart replacement for errors (i.e, pi turns into π, etc)
+- [x] Add rendering symbol replacement for errors, and in exports (i.e, pi turns into π, etc) <- to find list of all replacements look at assets/replacement.md
 
 ## Credits
 

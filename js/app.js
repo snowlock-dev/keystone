@@ -1401,6 +1401,117 @@ if (DOM.testHistoryList) {
 
 // ERROR LOG LOGIC
 
+// Text -> symbol replacements for rendered error takeaways. Stored takeaways keep
+// their original text; these only apply at render/export time. Matching is
+// case-sensitive and whole-token (so "spin" does not become "spπn").
+const ERROR_SYMBOL_REPLACEMENTS = [
+  // Greek letters
+  ['pi', 'π'], ['PI', 'Π'],
+  ['theta', 'θ'], ['THETA', 'Θ'],
+  ['alpha', 'α'], ['ALPHA', 'Α'],
+  ['beta', 'β'], ['BETA', 'Β'],
+  ['gamma', 'γ'], ['GAMMA', 'Γ'],
+  ['delta', 'δ'], ['DELTA', 'Δ'],
+  ['epsilon', 'ε'], ['EPSILON', 'Ε'],
+  ['zeta', 'ζ'], ['ZETA', 'Ζ'],
+  ['eta', 'η'], ['ETA', 'Η'],
+  ['iota', 'ι'], ['IOTA', 'Ι'],
+  ['kappa', 'κ'], ['KAPPA', 'Κ'],
+  ['lambda', 'λ'], ['LAMBDA', 'Λ'],
+  ['mu', 'μ'], ['MU', 'Μ'],
+  ['nu', 'ν'], ['NU', 'Ν'],
+  ['xi', 'ξ'], ['XI', 'Ξ'],
+  ['omicron', 'ο'], ['OMICRON', 'Ο'],
+  ['rho', 'ρ'], ['RHO', 'Ρ'],
+  ['sigma', 'σ'], ['SIGMA', 'Σ'],
+  ['tau', 'τ'], ['TAU', 'Τ'],
+  ['upsilon', 'υ'], ['UPSILON', 'Υ'],
+  ['phi', 'φ'], ['PHI', 'Φ'],
+  ['chi', 'χ'], ['CHI', 'Χ'],
+  ['psi', 'ψ'], ['PSI', 'Ψ'],
+  ['omega', 'ω'], ['OMEGA', 'Ω'],
+
+  // Calculus / math
+  ['integral', '∫'],
+  ['summation_s', 'Σ'],
+  ['product_s', '∏'],
+  ['partial', '∂'],
+  ['inf', '∞'],
+  ['sqrt', '√'],
+  ['cuberoot', '∛'],
+  ['approxeq', '≈'],
+  ['neq', '≠'],
+  ['leq', '≤'],
+  ['geq', '≥'],
+  ['plusminus', '±'],
+  ['cross', '×'],
+  ['divide_s', '÷'],
+  ['proportional', '∝'],
+  ['belongsto', '∈'],
+  ['notbelongsto', '∉'],
+  ['subset_s', '⊂'],
+  ['subseteq', '⊆'],
+  ['superset_s', '⊃'],
+  ['supersetq', '⊇'],
+  ['intersection_s', '∩'],
+  ['union_s', '∪'],
+  ['nabla', '∇'],
+  ['del', '∇'],
+  ['gradient', '∇'],
+  ['cdot', '·'],
+
+  // Arrows / logic
+  ['->', '→'],
+  ['=>', '⇒'],
+  ['<=>', '⇔'],
+  ['<-', '←'],
+  ['<=', '⇐'],
+  ['<->', '↔'],
+  ['iff', '⇔'],
+
+  // Physics / chemistry
+  ['deg', '°'],
+  ['ohm', 'Ω'],
+  ['micro_s', 'μ'],
+  ['h-bar', 'ℏ'],
+  ['equilibriumeq', '⇌'],
+
+  // Superscript & subscript
+  ['^2', '²'],
+  ['^3', '³'],
+  ['^-1', '⁻¹'],
+  ['_0', '₀'],
+  ['_1', '₁'],
+  ['_2', '₂'],
+  ['_n', 'ₙ']
+];
+
+let errorSymbolRegex = null;
+let errorSymbolLookup = null;
+
+function replaceErrorSymbols(text) {
+  if (typeof text !== 'string' || text.length === 0) return text;
+
+  if (!errorSymbolRegex) {
+    // Longest first so overlapping terms win (e.g. "theta" before "eta").
+    const entries = ERROR_SYMBOL_REPLACEMENTS
+      .slice()
+      .sort((a, b) => b[0].length - a[0].length);
+
+    errorSymbolLookup = new Map(entries);
+    const pattern = entries.map(([from]) => {
+      const escaped = from.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const leftBoundary = /^[A-Za-z]/.test(from) ? '(?<![A-Za-z])' : '';
+      const rightBoundary = /[A-Za-z]$/.test(from) ? '(?![A-Za-z])' : '';
+      return `${leftBoundary}${escaped}${rightBoundary}`;
+    }).join('|');
+
+    errorSymbolRegex = new RegExp(pattern, 'g');
+  }
+
+  return text.replace(errorSymbolRegex, match => errorSymbolLookup.get(match));
+}
+
 function getErrorTypeColor(type) {
   switch (type) {
     case 'Conceptual Gap':   return 'rgb(244, 63, 94)';
@@ -1510,10 +1621,11 @@ function createErrorCard(e) {
     `;
   } else {
     // Normal Mode UI
-    let parsedTakeaway = escapeHtml(e.takeaway || "").replace(/\n/g, '<br>'); 
+    const renderedTakeaway = replaceErrorSymbols(e.takeaway || "");
+    let parsedTakeaway = escapeHtml(renderedTakeaway).replace(/\n/g, '<br>'); 
     if (typeof marked !== 'undefined') {
       try {
-        parsedTakeaway = marked.parse(e.takeaway || "");
+        parsedTakeaway = marked.parse(renderedTakeaway);
       } catch (err) {
         console.error("Markdown parsing failed:", err);
         showToast('Markdown Parsing Failed!', 'error')
@@ -1707,14 +1819,15 @@ function pdfRoman(num) {
 
 function pdfTakeawayHtml(raw) {
   if (!raw || !String(raw).trim()) return '<p class="empty">No takeaway recorded.</p>';
+  const rendered = replaceErrorSymbols(String(raw));
   if (typeof marked !== 'undefined') {
     try {
-      return marked.parse(raw);
+      return marked.parse(rendered);
     } catch (err) {
       console.error('Markdown parsing failed for PDF:', err);
     }
   }
-  return '<p>' + escapeHtml(raw).replace(/\n/g, '<br>') + '</p>';
+  return '<p>' + escapeHtml(rendered).replace(/\n/g, '<br>') + '</p>';
 }
 
 function pdfStylesheet() {
