@@ -51,6 +51,15 @@ function generateId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 11);
 }
 
+// IDs are interpolated into HTML attributes and element IDs, so only accept
+// a conservative character set. Anything else (e.g. from an imported backup)
+// is replaced with a freshly generated ID.
+const SAFE_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+
+function safeId(id) {
+  return typeof id === "string" && SAFE_ID_RE.test(id) ? id : generateId();
+}
+
 function getLevenshteinDistance(s1, s2) {
   s1 = s1.toLowerCase();
   s2 = s2.toLowerCase();
@@ -250,15 +259,23 @@ const Storage = {
     if (data.tracker && typeof data.tracker === "object") {
       // Daily task definitions (shared by every day)
       normalized.tracker.dailyTasks = [];
+      // Maps original (possibly unsafe) IDs to the sanitized IDs so per-day
+      // completion status keys can be rewritten consistently.
+      const dailyIdMap = new Map();
       if (Array.isArray(data.tracker.dailyTasks)) {
         const seenDailyIds = new Set();
         normalized.tracker.dailyTasks = data.tracker.dailyTasks
           .filter(t => t && typeof t === "object")
-          .map(t => ({
-            id:        typeof t.id === "string" && t.id.trim() !== "" ? t.id : generateId(),
-            text:      typeof t.text === "string" ? t.text : "",
-            createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
-          }))
+          .map(t => {
+            const originalId = typeof t.id === "string" && t.id.trim() !== "" ? t.id : null;
+            const id = safeId(originalId || "");
+            if (originalId) dailyIdMap.set(originalId, id);
+            return {
+              id,
+              text:      typeof t.text === "string" ? t.text : "",
+              createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
+            };
+          })
           .filter(t => {
             if (t.text.trim() === "" || seenDailyIds.has(t.id)) return false;
             seenDailyIds.add(t.id);
@@ -279,7 +296,7 @@ const Storage = {
             normalized.tracker.days[dayKey].todos = day.todos
               .filter(t => t && typeof t === "object")
               .map(t => ({
-                id:       typeof t.id === "string" ? t.id : generateId(),
+                id:       safeId(t.id),
                 text:     typeof t.text === "string" ? t.text : "",
                 completed: !!t.completed,
                 createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
@@ -290,8 +307,9 @@ const Storage = {
           // Per-day completion status for recurring daily tasks
           if (day.dailyStatus && typeof day.dailyStatus === "object") {
             for (const [taskId, completed] of Object.entries(day.dailyStatus)) {
-              if (validDailyIds.has(taskId) && completed === true) {
-                normalized.tracker.days[dayKey].dailyStatus[taskId] = true;
+              const mappedId = dailyIdMap.get(taskId) || (SAFE_ID_RE.test(taskId) ? taskId : null);
+              if (mappedId && validDailyIds.has(mappedId) && completed === true) {
+                normalized.tracker.days[dayKey].dailyStatus[mappedId] = true;
               }
             }
           }
@@ -312,7 +330,7 @@ const Storage = {
             status = 'done';
           }
           return {
-            id:       typeof t.id === "string" ? t.id : generateId(),
+            id:       safeId(t.id),
             text:     typeof t.text === "string" ? t.text : "",
             status:   status,
             createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
@@ -329,7 +347,7 @@ const Storage = {
       normalized.tests = data.tests
         .filter(t => t && typeof t === "object")
         .map(t => ({
-          id: typeof t.id === "string" ? t.id : generateId(),
+          id: safeId(t.id),
           date: typeof t.date === "string" && !isNaN(new Date(t.date).getTime()) ? t.date : new Date().toISOString(),
           name: typeof t.name === "string" ? t.name : "Untitled Test",
           totalMarks: Number.isFinite(t.totalMarks) ? t.totalMarks : 300,
@@ -345,7 +363,7 @@ const Storage = {
       normalized.errors = data.errors
         .filter(e => e && typeof e === "object")
         .map(e => ({
-          id: typeof e.id === "string" && e.id.trim() !== "" ? e.id : generateId(),
+          id: safeId(e.id),
           date: typeof e.date === "string" && !isNaN(new Date(e.date).getTime()) ? e.date : new Date().toISOString(),
           subject: typeof e.subject === "string" && SUBJECTS.some(s => s.key === e.subject) ? e.subject : "physics",
           chapter: typeof e.chapter === "string" ? e.chapter : "General",
@@ -833,7 +851,7 @@ function renderCalendar() {
     if (dayTests.length > 0) {
       const test = dayTests[0];
       examHtml = `
-        <div class="exam-card" data-id="${test.id}">
+        <div class="exam-card" data-id="${escapeAttr(test.id)}">
           <span class="exam-name">${escapeHtml(test.name)}</span>
           <span class="exam-marks">${test.obtainedMarks}/${test.totalMarks}</span>
         </div>
@@ -901,17 +919,7 @@ function handleNotesChange() {
 
 // Render markdown into the preview div
 function renderNotesMarkdown() {
-  const text = DOM.notesInput.value;
-  if (typeof marked !== 'undefined') {
-    try {
-      DOM.notesPreview.innerHTML = marked.parse(text);
-    } catch (err) {
-      console.error("Notes markdown parsing failed:", err);
-      DOM.notesPreview.textContent = text;
-    }
-  } else {
-    DOM.notesPreview.textContent = text;
-  }
+  DOM.notesPreview.innerHTML = renderMarkdown(DOM.notesInput.value);
 }
 
 let notesClearConfirm = false;
@@ -1075,45 +1083,45 @@ function renderTestDashboard() {
           <div style="display:flex; flex-direction:column; gap:1rem;">
             <div class="form-group" style="margin-bottom:0; min-width:0;">
               <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Date Taken</label>
-              <input type="date" class="form-input" id="testEditDate-${t.id}" value="${dateVal}">
+              <input type="date" class="form-input" id="testEditDate-${escapeAttr(t.id)}" value="${dateVal}">
             </div>
             <div class="form-group" style="margin-bottom:0; min-width:0;">
               <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Test Name</label>
-              <input type="text" class="form-input" id="testEditName-${t.id}" value="${escapeAttr(t.name)}">
+              <input type="text" class="form-input" id="testEditName-${escapeAttr(t.id)}" value="${escapeAttr(t.name)}">
             </div>
             <div class="form-row" style="margin-bottom:0; display:flex; gap:1rem;">
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Total Marks</label>
-                <input type="number" class="form-input" id="testEditTotal-${t.id}" value="${t.totalMarks}">
+                <input type="number" class="form-input" id="testEditTotal-${escapeAttr(t.id)}" value="${t.totalMarks}">
               </div>
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Obtained</label>
-                <input type="number" class="form-input" id="testEditObtained-${t.id}" value="${t.obtainedMarks}">
+                <input type="number" class="form-input" id="testEditObtained-${escapeAttr(t.id)}" value="${t.obtainedMarks}">
               </div>
             </div>
             <div class="form-row" style="margin-bottom:0; display:flex; gap:1rem;">
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Accuracy (%)</label>
-                <input type="number" class="form-input" id="testEditAccuracy-${t.id}" step="0.1" value="${t.accuracy}">
+                <input type="number" class="form-input" id="testEditAccuracy-${escapeAttr(t.id)}" step="0.1" value="${t.accuracy}">
               </div>
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Rank (Opt)</label>
-                <input type="number" class="form-input" id="testEditRank-${t.id}" value="${t.rank !== null && t.rank !== undefined ? t.rank : ''}" placeholder="e.g. 42" min="1">
+                <input type="number" class="form-input" id="testEditRank-${escapeAttr(t.id)}" value="${t.rank !== null && t.rank !== undefined ? t.rank : ''}" placeholder="e.g. 42" min="1">
               </div>
             </div>
             <div class="error-edit-actions" style="margin-top: 0.5rem;">
-              <button class="error-save-btn test-save-btn" data-id="${t.id}"><i class="ph ph-check"></i> Save</button>
-              <button class="error-cancel-btn test-cancel-btn" data-id="${t.id}"><i class="ph ph-x"></i> Cancel</button>
+              <button class="error-save-btn test-save-btn" data-id="${escapeAttr(t.id)}"><i class="ph ph-check"></i> Save</button>
+              <button class="error-cancel-btn test-cancel-btn" data-id="${escapeAttr(t.id)}"><i class="ph ph-x"></i> Cancel</button>
             </div>
           </div>
         `;
       } else {
         actionsHtml = `
           <div class="error-actions-top">
-            <button class="error-action-btn error-edit-btn test-edit-btn" data-id="${t.id}" aria-label="Edit test">
+            <button class="error-action-btn error-edit-btn test-edit-btn" data-id="${escapeAttr(t.id)}" aria-label="Edit test">
               <i class="ph ph-pencil-simple"></i>
             </button>
-            <button class="error-action-btn error-delete-btn test-delete-btn" data-id="${t.id}" aria-label="Delete test">
+            <button class="error-action-btn error-delete-btn test-delete-btn" data-id="${escapeAttr(t.id)}" aria-label="Delete test">
               <i class="ph ph-trash"></i>
             </button>
           </div>
@@ -1613,31 +1621,23 @@ function createErrorCard(e) {
   if (editingErrorId === e.id) {
     // Edit Mode UI
     takeawayHtml = `
-      <textarea class="error-edit-input" id="errorEditInput-${e.id}" rows="4" placeholder="Edit your takeaway...">${escapeHtml(e.takeaway)}</textarea>
+      <textarea class="error-edit-input" id="errorEditInput-${escapeAttr(e.id)}" rows="4" placeholder="Edit your takeaway...">${escapeHtml(e.takeaway)}</textarea>
       <div class="error-edit-actions">
-        <button class="error-save-btn" data-id="${e.id}"><i class="ph ph-check"></i> Save</button>
-        <button class="error-cancel-btn" data-id="${e.id}"><i class="ph ph-x"></i> Cancel</button>
+        <button class="error-save-btn" data-id="${escapeAttr(e.id)}"><i class="ph ph-check"></i> Save</button>
+        <button class="error-cancel-btn" data-id="${escapeAttr(e.id)}"><i class="ph ph-x"></i> Cancel</button>
       </div>
     `;
   } else {
     // Normal Mode UI
     const renderedTakeaway = replaceErrorSymbols(e.takeaway || "");
-    let parsedTakeaway = escapeHtml(renderedTakeaway).replace(/\n/g, '<br>'); 
-    if (typeof marked !== 'undefined') {
-      try {
-        parsedTakeaway = marked.parse(renderedTakeaway);
-      } catch (err) {
-        console.error("Markdown parsing failed:", err);
-        showToast('Markdown Parsing Failed!', 'error')
-      }
-    }
+    const parsedTakeaway = renderMarkdown(renderedTakeaway);
     takeawayHtml = `<div class="error-takeaway markdown-body">${parsedTakeaway}</div>`;
     
     actionsHtml = `
-      <button class="error-action-btn error-edit-btn" data-id="${e.id}" aria-label="Edit description">
+      <button class="error-action-btn error-edit-btn" data-id="${escapeAttr(e.id)}" aria-label="Edit description">
         <i class="ph ph-pencil-simple"></i>
       </button>
-      <button class="error-action-btn error-delete-btn" data-id="${e.id}" aria-label="Delete error">
+      <button class="error-action-btn error-delete-btn" data-id="${escapeAttr(e.id)}" aria-label="Delete error">
         <i class="ph ph-trash"></i>
       </button>
     `;
@@ -1820,9 +1820,9 @@ function pdfRoman(num) {
 function pdfTakeawayHtml(raw) {
   if (!raw || !String(raw).trim()) return '<p class="empty">No takeaway recorded.</p>';
   const rendered = replaceErrorSymbols(String(raw));
-  if (typeof marked !== 'undefined') {
+  if (typeof marked !== 'undefined' && typeof DOMPurify !== 'undefined') {
     try {
-      return marked.parse(rendered);
+      return sanitizeHtml(marked.parse(rendered));
     } catch (err) {
       console.error('Markdown parsing failed for PDF:', err);
     }
@@ -2203,11 +2203,18 @@ function buildErrorLogPdf(errors) {
   return { html, filenameBase, title: 'Error Log' };
 }
 
+// The generated (already sanitized) HTML is kept here because the sandboxed
+// preview iframe has an opaque origin and cannot be read back by the parent.
+let pdfPreviewHtml = '';
+
 function openPdfPreview(pdf) {
   if (!DOM.pdfOverlay || !DOM.pdfFrame) return;
+  pdfPreviewHtml = pdf.html;
   DOM.pdfModalTitle.textContent = pdf.title;
   DOM.pdfModalFile.textContent = `${pdf.filenameBase}.pdf`;
-  DOM.pdfPrintBtn.disabled = true;
+  // Printing uses the stored sanitized HTML, not the sandboxed iframe, so the
+  // button does not need to wait for the preview to finish loading.
+  DOM.pdfPrintBtn.disabled = false;
   DOM.pdfOverlay.classList.add('open');
   DOM.pdfOverlay.setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
@@ -2219,28 +2226,25 @@ function closePdfPreview() {
   DOM.pdfOverlay.classList.remove('open');
   DOM.pdfOverlay.setAttribute('aria-hidden', 'true');
   document.body.style.overflow = '';
+  pdfPreviewHtml = '';
   if (DOM.pdfFrame) DOM.pdfFrame.srcdoc = '';
   if (DOM.generatePdfBtn) DOM.generatePdfBtn.focus();
 }
 
 if (DOM.pdfFrame) {
-  DOM.pdfFrame.addEventListener('load', async () => {
-    const frameWindow = DOM.pdfFrame.contentWindow;
-    if (!frameWindow || !DOM.pdfOverlay.classList.contains('open')) return;
-    try {
-      await frameWindow.document.fonts.ready;
-    } catch (err) { /* fonts are best-effort */ }
+  DOM.pdfFrame.addEventListener('load', () => {
+    if (!DOM.pdfOverlay.classList.contains('open')) return;
     DOM.pdfPrintBtn.disabled = false;
-    frameWindow.addEventListener('afterprint', closePdfPreview);
   });
 }
 
 function printGeneratedPdf(html) {
-  // Print from a window opened at the app's real URL (instead of the srcdoc
-  // iframe) so the browser-added URL corner reads the site URL, not
-  // "about:srcdoc". Returns false when the popup was blocked.
-  const printWindow = window.open(location.origin + location.pathname, '_blank');
+  // Print from a dedicated popup instead of the sandboxed srcdoc iframe.
+  // The opener reference is severed immediately (equivalent to
+  // rel="noopener") so the printed document cannot reach back into the app.
+  const printWindow = window.open('', '_blank');
   if (!printWindow) return false;
+  try { printWindow.opener = null; } catch (err) { /* already detached */ }
 
   let started = false;
   const start = async () => {
@@ -2270,13 +2274,9 @@ function printGeneratedPdf(html) {
 
 if (DOM.pdfPrintBtn) {
   DOM.pdfPrintBtn.addEventListener('click', () => {
-    const frameWindow = DOM.pdfFrame && DOM.pdfFrame.contentWindow;
-    if (!frameWindow) return;
-    const html = '<!DOCTYPE html>\n' + frameWindow.document.documentElement.outerHTML;
-    if (!printGeneratedPdf(html)) {
-      // Popup blocked: fall back to printing the preview iframe directly.
-      frameWindow.focus();
-      frameWindow.print();
+    if (!pdfPreviewHtml) return;
+    if (!printGeneratedPdf(pdfPreviewHtml)) {
+      showToast('Popup blocked — allow popups to print the PDF', 'error');
     }
   });
 }
@@ -2444,6 +2444,29 @@ function escapeAttr(str) {
     .replace(/'/g, '&#39;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+// All HTML produced from user-controlled markdown must pass through here
+// before being assigned to innerHTML / srcdoc.
+function sanitizeHtml(html) {
+  if (typeof DOMPurify === 'undefined') {
+    // Fail closed: if the sanitizer failed to load, show plain text.
+    return escapeHtml(String(html));
+  }
+  return DOMPurify.sanitize(String(html), { USE_PROFILES: { html: true } });
+}
+
+function renderMarkdown(text) {
+  const source = String(text ?? '');
+  if (typeof marked === 'undefined' || typeof DOMPurify === 'undefined') {
+    return escapeHtml(source).replace(/\n/g, '<br>');
+  }
+  try {
+    return sanitizeHtml(marked.parse(source));
+  } catch (err) {
+    console.error('Markdown rendering failed:', err);
+    return escapeHtml(source).replace(/\n/g, '<br>');
+  }
 }
 
 // --- SOUND EFFECTS --- //

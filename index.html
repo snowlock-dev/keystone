@@ -466,7 +466,7 @@
         <button class="pdf-icon-btn" id="pdfCloseBtn" aria-label="Close PDF preview"><i class="ph ph-x"></i></button>
       </div>
       <div class="pdf-frame-wrap">
-        <iframe id="pdfFrame" title="PDF document preview"></iframe>
+        <iframe id="pdfFrame" title="PDF document preview" sandbox="" referrerpolicy="no-referrer"></iframe>
       </div>
       <div class="pdf-modal-footer">
         <div class="pdf-modal-actions">
@@ -478,6 +478,7 @@
   </div>
 
   <script src="assets/marked.min.js" defer></script>
+  <script src="assets/dompurify.min.js" defer></script>
   <script src="assets/chart.min.js" defer></script>
   <script src="js/app.js" defer></script>
 </body>
