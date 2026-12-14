@@ -404,7 +404,6 @@ button:disabled {
   padding: 1.3rem;
   margin: 0;
   overflow: hidden;
-  min-height: 160px;
 }
 .exam-card {
   margin-top: 15px;
@@ -2275,6 +2274,12 @@ body.zen-mode .clock-hint {
   .calendar-day { aspect-ratio: 1.5; }
 
   .stats-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 1000px) {
+  .calendar-grid {
     grid-template-columns: repeat(2, 1fr);
   }
 }
