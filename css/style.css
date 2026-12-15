@@ -1,7 +1,7 @@
 @font-face {
   font-family: 'Space Grotesk';
   src: url('../assets/SpaceGrotesk-VariableFont.woff2') format('woff2');
-  font-weight: 400;
+  font-weight: 300 700;
   font-style: normal;
   font-display: block;
 }
@@ -266,6 +266,11 @@ button:disabled {
   font-size: 1rem;
   transition: all 0.2s;
   text-decoration: none !important;
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .nav-item i {
@@ -1112,21 +1117,6 @@ button:disabled {
   border-color: var(--danger); 
 }
 
-.notes-input {
-  width:100%;
-  flex: 1;
-  background: transparent;
-  border: none;
-  outline: none;
-  padding: 2rem 2.5rem; 
-  font-size: 1.1rem; 
-  line-height: 1.8; 
-  color: var(--fg);
-  resize: none;
-  display: block;
-  min-height: 400px; 
-}
-
 .notes-input::placeholder {
   color: var(--muted);
   opacity: 0.75;
@@ -1202,11 +1192,6 @@ button:disabled {
   transform: scale(0.97);
 }
 
-.tracker-panel {
-  background: var(--card);
-  border: 2px solid var(--border);
-}
-
 .notes-content-wrapper {
   position: relative;
   flex: 1;
@@ -1228,6 +1213,7 @@ button:disabled {
   color: var(--fg);
   resize: none;
   display: none;
+  min-height: 400px;
 }
 
 .notes-preview {
@@ -1280,6 +1266,8 @@ button:disabled {
 .notes-preview.markdown-body th { background: var(--surface); font-weight: 600; }
 
 .tracker-panel {
+  background: var(--card);
+  border: 2px solid var(--border);
   border-radius: 20px;
   padding: 2.5rem;
   margin-bottom: 2rem;
@@ -1483,19 +1471,13 @@ button:disabled {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-bottom: 1.5rem;
 }
-
-.panel-header-row { margin-bottom: 1.5rem; }
 
 .chart-container {
   width: 100%;
   position: relative;
   margin-bottom: 1rem;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.chart-container {
   height: 260px;
   overflow: hidden;
 }
@@ -1588,11 +1570,6 @@ body.zen-mode .clock-hint {
   width: 100%;
 }
 
-.custom-select-container {
-  position: relative;
-  width: 100%;
-}
-
 .select-trigger {
   width: 100%;
   background: var(--surface);
@@ -1622,32 +1599,12 @@ body.zen-mode .clock-hint {
   padding: 0.5rem;
   min-width: 200px;
   box-shadow: 0 10px 25px rgba(0,0,0,0.3);
-  margin-top: 0.5rem;
-  
-  position: absolute;
+  margin: 0.5rem 0 0;
+
+  position: fixed;
+  inset: auto;
   top: anchor(bottom);
   left: anchor(left);
-}
-
-.select-menu button {
-  width: 100%;
-  text-align: left;
-  padding: 0.75rem 1rem;
-  background: transparent;
-  border: none;
-  color: var(--fg);
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 1rem;
-}
-
-.select-menu button:hover {
-  background: var(--item-active);
-  color: var(--accent);
-}
-
-.select-menu button:focus-visible {
-  outline: 2px solid var(--accent);
 }
 
 .select-menu button {

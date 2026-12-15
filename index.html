@@ -7,12 +7,12 @@
   <meta property="og:title" content="keystone">
   <meta property="og:description" content="A liteweight local-first workspace website">
 
-  <meta property="og:image" content="https://raw.githubusercontent.com/snowlock-dev/keystone/refs/heads/main/assets/image.png">
+  <meta property="og:image" content="https://raw.githubusercontent.com/snowlock-dev/keystone/refs/heads/main/assets/og-image.png">
   <meta property="og:image:secure_url" content="https://raw.githubusercontent.com/snowlock-dev/keystone/refs/heads/main/assets/og-image.png">
   <meta property="og:image:type" content="image/png">
 
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:image" content="https://raw.githubusercontent.com/snowlock-dev/keystone/refs/heads/main/assets/image.png">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/snowlock-dev/keystone/refs/heads/main/assets/og-image.png">
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <meta name="theme-color" content="#121212">
@@ -20,7 +20,7 @@
   <meta name="description" content="A liteweight local-first workspace website">
   <title>Keystone</title>
   
-  <link rel="manifest" href="/manifest.json">
+  <link rel="manifest" href="manifest.json">
   <link rel="preload" href="assets/SpaceGrotesk-VariableFont.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="css/style.css" as="style">
   <link rel="preload" href="assets/wallpaper.jpg" as="image">
@@ -61,11 +61,11 @@
       </div>
 
       <nav class="sidebar-nav">
-        <a href="#" class="nav-item active" data-section="home"><i class="ph-fill ph-house"></i> <span>Home</span></a>
-        <a href="#" class="nav-item" data-section="taskflow"><i class="ph ph-check-square-offset"></i> <span>Taskflow</span></a>
-        <a href="#" class="nav-item" data-section="notes"><i class="ph-fill ph-notebook"></i> <span>Notes</span></a>
-        <a href="#" class="nav-item" data-section="tests"><i class="ph-fill ph-exam"></i><span>Tests</span></a>
-        <a href="#" class="nav-item" data-section="errors"><i class="ph-fill ph-warning-circle"></i><span>Errors</span></a>
+        <button type="button" class="nav-item active" data-section="home"><i class="ph-fill ph-house"></i> <span>Home</span></button>
+        <button type="button" class="nav-item" data-section="taskflow"><i class="ph ph-check-square-offset"></i> <span>Taskflow</span></button>
+        <button type="button" class="nav-item" data-section="notes"><i class="ph-fill ph-notebook"></i> <span>Notes</span></button>
+        <button type="button" class="nav-item" data-section="tests"><i class="ph-fill ph-exam"></i><span>Tests</span></button>
+        <button type="button" class="nav-item" data-section="errors"><i class="ph-fill ph-warning-circle"></i><span>Errors</span></button>
       </nav>
 
       <div class="sidebar-footer">
@@ -300,7 +300,7 @@
             </div>
             <div class="notes-content-wrapper">
               <textarea id="notesInput" class="notes-input" placeholder="Start typing your notes here..." aria-label="Notes content"></textarea>
-              <div id="notesPreview" class="notes-preview markdown-body" aria-label="Notes preview"></div>
+              <div id="notesPreview" class="notes-preview markdown-body" role="region" aria-label="Notes preview"></div>
             </div>
           </div>
         </div>
@@ -327,30 +327,30 @@
               <form id="addTestForm" style="display:flex; flex-direction:column; gap:1.5rem;">
                 
                 <div class="form-group">
-                  <label class="form-label">Date Taken</label>
+                  <label class="form-label" for="testDateInput">Date Taken</label>
                   <input type="date" id="testDateInput" class="form-input" required>
                 </div>
 
                 <div class="form-group">
-                  <label class="form-label">Test Name</label>
+                  <label class="form-label" for="testNameInput">Test Name</label>
                   <input type="text" id="testNameInput" class="form-input" placeholder="e.g., Mock Test #14" required>
                 </div>
                 <div class="form-row">
                   <div class="form-group">
-                    <label class="form-label">Total Marks</label>
+                    <label class="form-label" for="testTotalInput">Total Marks</label>
                     <input type="number" id="testTotalInput" class="form-input" value="300" min="1" required>
                   </div>
                   <div class="form-group">
-                    <label class="form-label">Obtained</label>
+                    <label class="form-label" for="testObtainedInput">Obtained</label>
                     <input type="number" id="testObtainedInput" class="form-input" value="0" min="0" required>
                   </div>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Accuracy (%)</label>
+                  <label class="form-label" for="testAccuracyInput">Accuracy (%)</label>
                   <input type="number" id="testAccuracyInput" class="form-input" step="0.1" value="0" min="0" max="100" required>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Rank (Optional)</label>
+                  <label class="form-label" for="testRankInput">Rank (Optional)</label>
                   <input type="number" id="testRankInput" class="form-input" placeholder="e.g., 42" min="1">
                 </div>
                 <button type="submit" class="add-btn" style="justify-content: center;">Log Test</button>
@@ -377,7 +377,7 @@
             <form id="addErrorForm" style="display:flex; flex-direction:column; gap:1.5rem;">
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Subject</label>
+                  <label class="form-label" for="errorSubjectTrigger">Subject</label>
                   <div class="custom-select-container">
                     <button type="button" class="select-trigger" popovertarget="errorSubjectMenu" id="errorSubjectTrigger" data-input-id="errorSubjectSelect">Physics</button>
                     <div popover id="errorSubjectMenu" class="select-menu">
@@ -390,12 +390,12 @@
                   <input type="hidden" id="errorSubjectSelect" value="physics">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Chapter / Topic</label>
+                  <label class="form-label" for="errorChapterInput">Chapter / Topic</label>
                   <input type="text" id="errorChapterInput" class="form-input" placeholder="e.g., Rotational Motion">
                 </div>
               </div>
               <div class="form-group">
-                <label class="form-label">Error Type</label>
+                <label class="form-label" for="errorTypeTrigger">Error Type</label>
                 <div class="custom-select-container">
                   <button type="button" class="select-trigger" popovertarget="errorTypeMenu" id="errorTypeTrigger" data-input-id="errorTypeSelect">Conceptual Gap</button>
                   <div popover id="errorTypeMenu" class="select-menu">
@@ -408,7 +408,7 @@
                 <input type="hidden" id="errorTypeSelect" value="Conceptual Gap">
               </div>
               <div class="form-group">
-                <label class="form-label">Key Takeaway (What did you learn?)</label>
+                <label class="form-label" for="errorTakeawayInput">Key Takeaway (What did you learn?)</label>
                 <input type="text" id="errorTakeawayInput" class="form-input" placeholder="e.g., Remember to check domain of log(x)" required>
               </div>
               <button type="submit" class="add-btn" style="justify-content: center; margin-top: 0.5rem;">Log Mistake</button>

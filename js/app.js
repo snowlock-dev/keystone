@@ -83,7 +83,7 @@ function getLevenshteinDistance(s1, s2) {
 // Deep clone helper for transactional updates
 function deepClone(obj) {
   if (typeof structuredClone === 'function') {
-    try { return structuredClone(obj); } catch (e) { /* fall through */ }
+    try { return structuredClone(obj); } catch { /* fall through */ }
   }
   return JSON.parse(JSON.stringify(obj));
 }
@@ -2444,7 +2444,7 @@ function printGeneratedPdf(html) {
   // rel="noopener") so the printed document cannot reach back into the app.
   const printWindow = window.open('', '_blank');
   if (!printWindow) return false;
-  try { printWindow.opener = null; } catch (err) { /* already detached */ }
+  try { printWindow.opener = null; } catch { /* already detached */ }
 
   let started = false;
   const start = async () => {
@@ -2455,7 +2455,7 @@ function printGeneratedPdf(html) {
       printWindow.document.write(html);
       printWindow.document.close();
       await printWindow.document.fonts.ready;
-    } catch (err) { /* fall through to the print attempt */ }
+    } catch { /* fall through to the print attempt */ }
     printWindow.addEventListener('afterprint', () => {
       printWindow.close();
       closePdfPreview();
@@ -2740,7 +2740,7 @@ function playCompletionSfx() {
     gain.gain.setValueAtTime(0.25, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
     osc1.start(t); osc2.start(t); osc1.stop(t + 0.28); osc2.stop(t + 0.28);
-  } catch (e) {}
+  } catch { /* audio is optional */ }
 }
 
 function play100Sfx() {
@@ -2759,7 +2759,7 @@ function play100Sfx() {
       gain.gain.exponentialRampToValueAtTime(0.001, start + 0.32);
       osc.start(start); osc.stop(start + 0.32);
     });
-  } catch (e) {}
+  } catch { /* audio is optional */ }
 }
 
 // --- STATE --- //
@@ -3304,7 +3304,6 @@ initTaskflow();
 // TASKSET LOGIC (GLOBAL TODOS, CLOCK, ZEN)
 
 let tsTodos = [];
-let tsCurrentFilter = 'all';
 let tsEditingId = null;
 let isZenMode = false;
 
@@ -3630,22 +3629,6 @@ function tsAddTodo() {
   showToast('Global task added', 'success');
 }
 
-function tsUpdateTodoStatus(id, newStatus) {
-  const todo = tsTodos.find(t => t.id === id);
-  if (todo && todo.status !== newStatus) {
-    const oldStatus = todo.status;
-    todo.status = newStatus;
-    if (newStatus === 'done' && oldStatus !== 'done') {
-      playCompletionSfx();
-      showToast('Task completed', 'success');
-    } else {
-      showToast(`Moved to ${newStatus}`, 'neutral');
-    }
-    tsSaveTodos();
-    tsRender();
-  }
-}
-
 function tsDeleteTodo(id) {
   tsTodos = tsTodos.filter(t => t.id !== id);
   tsSaveTodos();
@@ -3758,10 +3741,6 @@ initTaskset();
 
 
 const GlobalSearch = {
-  overlay: null,
-  input: null,
-  results: null,
-  modeBadge: null,
   isOpen: false,
   selectedIndex: 0,
   currentResults: [],
@@ -4015,7 +3994,7 @@ const GlobalSearch = {
       } else {
         DOM.gsResults.innerHTML = `
           <div class="gs-empty">
-            <i class="ph ph-binocular"></i>
+            <i class="ph ph-binoculars"></i>
             <p>No results for "${escapeHtml(query)}"</p>
           </div>`;
       }
