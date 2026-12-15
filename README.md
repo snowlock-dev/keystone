@@ -1,7 +1,7 @@
 # keystone
 
 [![Firebase](https://img.shields.io/badge/firebase-0d1117?style=for-the-badge&logo=firebase&logoColor=039BE5&color=0d1117)](https://firebase.google.com/)
-[![Deployment](https://img.shields.io/website?url=https%3A%2F%2Fkeystone-snowlock.web.app&style=for-the-badge&label=Deployment&labelColor=0d1117&up_message=Online&up_color=238636&down_message=Offline&down_color=da3633)](https://keystone-snowlock.web.app)
+[![Deployment](https://img.shields.io/website?url=https%3A%2F%2Fkeystone-snowlock.web.app&style=for-the-badge&labelColor=0d1117&up_message=Online&up_color=238636&down_message=Offline&down_color=da3633)](https://keystone-snowlock.web.app)
 
 
 ![image](assets/image.png)
