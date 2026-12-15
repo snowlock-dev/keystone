@@ -70,6 +70,10 @@
 
       <div class="sidebar-footer">
         <div class="footer-actions">
+          <button class="footer-btn" id="globalSearchBtn" title="Search (Ctrl/Cmd+K)" aria-label="Open global search">
+            <i class="ph ph-magnifying-glass"></i>
+          </button>
+
           <button class="footer-btn" id="exportBtn" title="Export JSON">
             <i class="ph ph-file-arrow-up"></i>
           </button>
@@ -79,7 +83,8 @@
           </button>
         </div>
 
-        <p><i class="ph ph-command"></i> Meta / Ctrl + 1-5</p>
+        <p><i class="ph ph-command"></i> Alt + 1-5</p>
+        <p><i class="ph ph-magnifying-glass"></i> Ctrl / Cmd + K to search</p>
         <p class="copyright">© 2026 snowlock-dev</p>
       </div>
     </aside>
@@ -333,16 +338,16 @@
                 <div class="form-row">
                   <div class="form-group">
                     <label class="form-label">Total Marks</label>
-                    <input type="number" id="testTotalInput" class="form-input" value="300" required>
+                    <input type="number" id="testTotalInput" class="form-input" value="300" min="1" required>
                   </div>
                   <div class="form-group">
                     <label class="form-label">Obtained</label>
-                    <input type="number" id="testObtainedInput" class="form-input" value="0" required>
+                    <input type="number" id="testObtainedInput" class="form-input" value="0" min="0" required>
                   </div>
                 </div>
                 <div class="form-group">
                   <label class="form-label">Accuracy (%)</label>
-                  <input type="number" id="testAccuracyInput" class="form-input" step="0.1" value="0" required>
+                  <input type="number" id="testAccuracyInput" class="form-input" step="0.1" value="0" min="0" max="100" required>
                 </div>
                 <div class="form-group">
                   <label class="form-label">Rank (Optional)</label>
@@ -466,7 +471,7 @@
         <button class="pdf-icon-btn" id="pdfCloseBtn" aria-label="Close PDF preview"><i class="ph ph-x"></i></button>
       </div>
       <div class="pdf-frame-wrap">
-        <iframe id="pdfFrame" title="PDF document preview" sandbox="" referrerpolicy="no-referrer"></iframe>
+        <iframe id="pdfFrame" title="PDF document preview" sandbox="allow-scripts" tabindex="-1" referrerpolicy="no-referrer"></iframe>
       </div>
       <div class="pdf-modal-footer">
         <div class="pdf-modal-actions">

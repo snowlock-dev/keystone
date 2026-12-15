@@ -193,6 +193,11 @@ function subjectByKey(key) {
   return SUBJECTS.find(s => s.key === key) || SUBJECTS[0];
 }
 
+// Destructive actions ask before removing data.
+function confirmDelete(message) {
+  return window.confirm(message);
+}
+
 function validateData(data) {
   if (!data) return false;
   if (!data.tracker) return false;
@@ -384,22 +389,34 @@ const Storage = {
     // Normalize Tests
     normalized.tests = [];
     if (Array.isArray(data.tests)) {
+      const seenTestIds = new Set();
       normalized.tests = data.tests
         .filter(t => t && typeof t === "object")
-        .map(t => ({
-          id: safeId(t.id),
-          date: typeof t.date === "string" && !isNaN(new Date(t.date).getTime()) ? t.date : new Date().toISOString(),
-          name: typeof t.name === "string" ? t.name : "Untitled Test",
-          totalMarks: Number.isFinite(t.totalMarks) ? t.totalMarks : 300,
-          obtainedMarks: Number.isFinite(t.obtainedMarks) ? t.obtainedMarks : 0,
-          accuracy: Number.isFinite(t.accuracy) ? t.accuracy : 0,
-          rank: Number.isFinite(Number(t.rank)) && Number(t.rank) >= 1 ? Number(t.rank) : (parseInt(t.rank, 10) >= 1 ? parseInt(t.rank, 10) : null)
-        }));
+        .map(t => {
+          const totalMarks = Number.isFinite(t.totalMarks) && t.totalMarks > 0 ? t.totalMarks : 300;
+          const obtainedRaw = Number.isFinite(t.obtainedMarks) ? t.obtainedMarks : 0;
+          const accuracyRaw = Number.isFinite(t.accuracy) ? t.accuracy : 0;
+          return {
+            id: safeId(t.id),
+            date: typeof t.date === "string" && !isNaN(new Date(t.date).getTime()) ? t.date : new Date().toISOString(),
+            name: typeof t.name === "string" ? t.name : "Untitled Test",
+            totalMarks,
+            obtainedMarks: Math.min(Math.max(obtainedRaw, 0), totalMarks),
+            accuracy: Math.min(Math.max(accuracyRaw, 0), 100),
+            rank: Number.isFinite(Number(t.rank)) && Number(t.rank) >= 1 ? Number(t.rank) : (parseInt(t.rank, 10) >= 1 ? parseInt(t.rank, 10) : null)
+          };
+        })
+        .filter(t => {
+          if (seenTestIds.has(t.id)) return false;
+          seenTestIds.add(t.id);
+          return true;
+        });
     }
 
     // Normalize Errors
     normalized.errors = [];
     if (Array.isArray(data.errors)) {
+      const seenErrorIds = new Set();
       normalized.errors = data.errors
         .filter(e => e && typeof e === "object")
         .map(e => ({
@@ -409,7 +426,12 @@ const Storage = {
           chapter: typeof e.chapter === "string" ? e.chapter : "General",
           errorType: typeof e.errorType === "string" ? e.errorType : "Conceptual Gap",
           takeaway: typeof e.takeaway === "string" ? e.takeaway : ""
-        }));
+        }))
+        .filter(e => {
+          if (seenErrorIds.has(e.id)) return false;
+          seenErrorIds.add(e.id);
+          return true;
+        });
     }
 
     return normalized;
@@ -923,11 +945,14 @@ function renderCalendar() {
     const dayTests = tests.filter(t => dayKey(new Date(t.date)) === dayKey(dateObj));
     let examHtml = '';
     if (dayTests.length > 0) {
-      const test = dayTests[0];
       examHtml = `
-        <div class="exam-card" data-id="${escapeAttr(test.id)}">
-          <span class="exam-name">${escapeHtml(test.name)}</span>
-          <span class="exam-marks">${test.obtainedMarks}/${test.totalMarks}</span>
+        <div class="exam-list">
+          ${dayTests.map(test => `
+            <div class="exam-card" data-id="${escapeAttr(test.id)}">
+              <span class="exam-name">${escapeHtml(test.name)}</span>
+              <span class="exam-marks">${test.obtainedMarks}/${test.totalMarks}</span>
+            </div>
+          `).join('')}
         </div>
       `;
     }
@@ -947,13 +972,12 @@ function renderCalendar() {
       tfSwitchDay();
     });
 
-    const examCard = cell.querySelector('.exam-card');
-    if (examCard) {
+    cell.querySelectorAll('.exam-card').forEach(examCard => {
       examCard.addEventListener('click', (e) => {
         e.stopPropagation();
         switchSection('tests');
       });
-    }
+    });
 
     fragment.appendChild(cell);
   }
@@ -1166,17 +1190,17 @@ function renderTestDashboard() {
             <div class="form-row" style="margin-bottom:0; display:flex; gap:1rem;">
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Total Marks</label>
-                <input type="number" class="form-input" id="testEditTotal-${escapeAttr(t.id)}" value="${t.totalMarks}">
+                <input type="number" class="form-input" id="testEditTotal-${escapeAttr(t.id)}" value="${t.totalMarks}" min="1">
               </div>
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Obtained</label>
-                <input type="number" class="form-input" id="testEditObtained-${escapeAttr(t.id)}" value="${t.obtainedMarks}">
+                <input type="number" class="form-input" id="testEditObtained-${escapeAttr(t.id)}" value="${t.obtainedMarks}" min="0">
               </div>
             </div>
             <div class="form-row" style="margin-bottom:0; display:flex; gap:1rem;">
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Accuracy (%)</label>
-                <input type="number" class="form-input" id="testEditAccuracy-${escapeAttr(t.id)}" step="0.1" value="${t.accuracy}">
+                <input type="number" class="form-input" id="testEditAccuracy-${escapeAttr(t.id)}" step="0.1" value="${t.accuracy}" min="0" max="100">
               </div>
               <div class="form-group" style="flex:1; margin-bottom:0; min-width:0;">
                 <label class="form-label" style="font-size: 0.85rem; margin-bottom: 0.3rem;">Rank (Opt)</label>
@@ -1373,6 +1397,28 @@ function renderTestLineChart(tests) {
 
 
 
+// Validate marks/accuracy for both new tests and edits.
+function parseTestMetrics(totalValue, obtainedValue, accuracyValue) {
+  const totalMarks = Number(totalValue);
+  const obtainedMarks = Number(obtainedValue);
+  const accuracy = Number(accuracyValue);
+
+  if (!Number.isFinite(totalMarks) || totalMarks <= 0) {
+    return { error: 'Total marks must be greater than 0' };
+  }
+  if (!Number.isFinite(obtainedMarks) || obtainedMarks < 0) {
+    return { error: 'Obtained marks cannot be negative' };
+  }
+  if (obtainedMarks > totalMarks) {
+    return { error: 'Obtained marks cannot exceed total marks' };
+  }
+  if (!Number.isFinite(accuracy) || accuracy < 0 || accuracy > 100) {
+    return { error: 'Accuracy must be between 0 and 100' };
+  }
+
+  return { totalMarks, obtainedMarks, accuracy };
+}
+
 // Set default date to today on load
 if (DOM.testDateInput) {
   DOM.testDateInput.value = toDateInputValue(new Date());
@@ -1395,11 +1441,14 @@ if (DOM.addTestForm) {
 
     const rankVal = DOM.testRankInput.value.trim();
     const rank = rankVal !== '' ? Math.max(1, parseInt(rankVal, 10) || 1) : null;
-    const totalMarks = parseInt(DOM.testTotalInput.value, 10) || 300;
-    const obtainedMarks = parseInt(DOM.testObtainedInput.value, 10) || 0;
+    const metrics = parseTestMetrics(
+      DOM.testTotalInput.value,
+      DOM.testObtainedInput.value,
+      DOM.testAccuracyInput.value
+    );
 
-    if (obtainedMarks > totalMarks) {
-      showToast('Obtained marks cannot exceed total marks', 'error');
+    if (metrics.error) {
+      showToast(metrics.error, 'error');
       return;
     }
 
@@ -1407,9 +1456,9 @@ if (DOM.addTestForm) {
       id: generateId(),
       date: testDate.toISOString(),
       name: DOM.testNameInput.value.trim() || 'Mock Test',
-      totalMarks,
-      obtainedMarks,
-      accuracy: parseFloat(DOM.testAccuracyInput.value) || 0,
+      totalMarks: metrics.totalMarks,
+      obtainedMarks: metrics.obtainedMarks,
+      accuracy: metrics.accuracy,
       rank
     };
     Storage.addTest(test);
@@ -1457,18 +1506,26 @@ if (DOM.testHistoryList) {
         }
 
         const name = nameInput.value.trim() || 'Mock Test';
-        const totalMarks = parseInt(totalInput.value, 10) || 300;
-        const obtainedMarks = parseInt(obtainedInput.value, 10) || 0;
-        const accuracy = accuracyInput ? (parseFloat(accuracyInput.value) || 0) : 0;
+        const metrics = parseTestMetrics(
+          totalInput.value,
+          obtainedInput.value,
+          accuracyInput ? accuracyInput.value : 0
+        );
+
+        if (metrics.error) {
+          showToast(metrics.error, 'error');
+          return;
+        }
+
         const rankVal = rankInput ? rankInput.value.trim() : '';
         const rank = rankVal !== '' ? Math.max(1, parseInt(rankVal, 10) || 1) : null;
 
         Storage.updateTest(id, {
           name,
           date: testDate.toISOString(),
-          totalMarks,
-          obtainedMarks,
-          accuracy,
+          totalMarks: metrics.totalMarks,
+          obtainedMarks: metrics.obtainedMarks,
+          accuracy: metrics.accuracy,
           rank
         });
 
@@ -1477,6 +1534,7 @@ if (DOM.testHistoryList) {
         showToast('Test updated', 'success');
       }
     } else if (deleteBtn) {
+      if (!confirmDelete('Delete this test?')) return;
       Storage.removeTest(deleteBtn.dataset.id);
       showToast('Test removed', 'neutral');
       renderTestDashboard();
@@ -1877,6 +1935,7 @@ if (DOM.errorLogList) {
         showToast('Error updated', 'success');
       }
     } else if (deleteBtn) {
+      if (!confirmDelete('Delete this error entry?')) return;
       Storage.removeError(deleteBtn.dataset.id);
       showToast('Error removed', 'neutral');
       renderErrorLog();
@@ -1939,10 +1998,34 @@ function pdfStylesheet() {
         color: #333333;
       }
       @bottom-center {
-        content: counter(page);
+        content: counter(page) " of " counter(pages);
         font-family: 'Liberation Serif', 'Times New Roman', serif;
         font-size: 10pt;
         color: #111111;
+      }
+    }
+    /* Firefox ignores @page margin boxes but supports page counters in a
+       fixed element. Chrome/Safari use the margin boxes above. */
+    .print-footer { display: none; }
+    @supports (-moz-appearance: none) {
+      @media print {
+        body { padding-bottom: 8mm; }
+        .print-footer {
+          display: flex;
+          position: fixed;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          justify-content: space-between;
+          padding: 0 19mm;
+          font-family: 'Liberation Serif', 'Times New Roman', serif;
+          font-size: 9pt;
+          color: #333333;
+        }
+        .print-footer .print-page::after {
+          content: counter(page);
+          counter-increment: page;
+        }
       }
     }
     @media screen {
@@ -2284,6 +2367,10 @@ function buildErrorLogPdf(errors) {
 
   ${bodyHtml}
 </main>
+<div class="print-footer" aria-hidden="true">
+  <span>Keystone — Error Log</span>
+  <span class="print-page"></span>
+</div>
 </body>
 </html>`;
 
@@ -2293,9 +2380,22 @@ function buildErrorLogPdf(errors) {
 // The generated (already sanitized) HTML is kept here because the sandboxed
 // preview iframe has an opaque origin and cannot be read back by the parent.
 let pdfPreviewHtml = '';
+let pdfLastFocused = null;
+
+// The preview iframe is sandboxed without same-origin access, so its keydown
+// events never reach the parent. A tiny bridge inside the frame forwards Escape
+// via postMessage; the parent verifies the source before closing the modal.
+const PDF_ESCAPE_BRIDGE = '<script>document.addEventListener("keydown",function(e){if(e.key==="Escape"){parent.postMessage({type:"keystone:pdf-escape"},"*");}});<\/script>';
+
+function pdfPreviewDocument(html) {
+  return html.includes('</body>')
+    ? html.replace('</body>', PDF_ESCAPE_BRIDGE + '</body>')
+    : html + PDF_ESCAPE_BRIDGE;
+}
 
 function openPdfPreview(pdf) {
   if (!DOM.pdfOverlay || !DOM.pdfFrame) return;
+  pdfLastFocused = document.activeElement;
   pdfPreviewHtml = pdf.html;
   DOM.pdfModalTitle.textContent = pdf.title;
   DOM.pdfModalFile.textContent = `${pdf.filenameBase}.pdf`;
@@ -2305,7 +2405,10 @@ function openPdfPreview(pdf) {
   DOM.pdfOverlay.classList.add('open');
   DOM.pdfOverlay.setAttribute('aria-hidden', 'false');
   document.body.style.overflow = 'hidden';
-  DOM.pdfFrame.srcdoc = pdf.html;
+  DOM.pdfFrame.srcdoc = pdfPreviewDocument(pdf.html);
+  requestAnimationFrame(() => {
+    if (DOM.pdfCloseBtn) DOM.pdfCloseBtn.focus();
+  });
 }
 
 function closePdfPreview() {
@@ -2315,7 +2418,11 @@ function closePdfPreview() {
   document.body.style.overflow = '';
   pdfPreviewHtml = '';
   if (DOM.pdfFrame) DOM.pdfFrame.srcdoc = '';
-  if (DOM.generatePdfBtn) DOM.generatePdfBtn.focus();
+  const focusTarget = pdfLastFocused && document.contains(pdfLastFocused)
+    ? pdfLastFocused
+    : DOM.generatePdfBtn;
+  pdfLastFocused = null;
+  if (focusTarget) focusTarget.focus();
 }
 
 if (DOM.pdfFrame) {
@@ -2324,6 +2431,12 @@ if (DOM.pdfFrame) {
     DOM.pdfPrintBtn.disabled = false;
   });
 }
+
+window.addEventListener('message', (e) => {
+  if (!e.data || e.data.type !== 'keystone:pdf-escape') return;
+  if (!DOM.pdfFrame || e.source !== DOM.pdfFrame.contentWindow) return;
+  if (DOM.pdfOverlay && DOM.pdfOverlay.classList.contains('open')) closePdfPreview();
+});
 
 function printGeneratedPdf(html) {
   // Print from a dedicated popup instead of the sandboxed srcdoc iframe.
@@ -2376,8 +2489,37 @@ if (DOM.pdfOverlay) {
   });
 }
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && DOM.pdfOverlay && DOM.pdfOverlay.classList.contains('open')) {
+  if (!DOM.pdfOverlay || !DOM.pdfOverlay.classList.contains('open')) return;
+
+  if (e.key === 'Escape') {
     closePdfPreview();
+    return;
+  }
+
+  // Keep keyboard focus inside the modal while it is open.
+  if (e.key === 'Tab') {
+    const focusables = [...DOM.pdfOverlay.querySelectorAll(
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )].filter(el => el.offsetParent !== null);
+
+    if (focusables.length === 0) {
+      e.preventDefault();
+      return;
+    }
+
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+
+    if (!DOM.pdfOverlay.contains(document.activeElement)) {
+      e.preventDefault();
+      first.focus();
+    } else if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
   }
 });
 
@@ -2468,6 +2610,9 @@ function handleImportFile(file) {
         showToast("Invalid backup file format", "error");
         return;
       }
+      if (!confirmDelete('Importing this backup will replace all current data. Continue?')) {
+        return;
+      }
       if (!Storage.replaceAll(parsed.data)) {
         showToast('Failed to import backup. Your existing data was kept.', 'error');
         return;
@@ -2499,7 +2644,9 @@ DOM.importFileInput.addEventListener('change', (e) => {
 
 // -- KEYBOARD SHORTCUTS -- //
 window.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && KEYBOARD_SHORTCUTS[e.key]) {
+  // Alt+1-5 switches sections without hijacking the browser's Ctrl/Cmd+1-5
+  // tab-switching shortcuts.
+  if (e.altKey && !e.ctrlKey && !e.metaKey && KEYBOARD_SHORTCUTS[e.key]) {
     e.preventDefault();
     switchSection(KEYBOARD_SHORTCUTS[e.key]);
     return;
@@ -2515,9 +2662,11 @@ window.addEventListener('keydown', (e) => {
     activeSection === 'taskflow' ? tfNavigateDay(1) : navigateCalendar(1);
   }
 
-  if (e.key === '/' && activeSection === 'taskflow' && !tfEditingId) {
+  if (e.key === '/' && activeSection === 'taskflow' && !tfEditingId && !tsEditingId) {
     e.preventDefault();
-    DOM.todoInput.focus();
+    const tasksetActive = DOM.tabTaskset && DOM.tabTaskset.classList.contains('active');
+    const input = tasksetActive ? DOM.globalTodoInput : DOM.todoInput;
+    if (input) input.focus();
   }
 });
 
@@ -2811,6 +2960,7 @@ function tfRender() {
       const deleteBtn = item.querySelector('.action-btn.delete');
       if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
+          if (!confirmDelete('Delete this task?')) return;
           item.classList.add('removing');
           setTimeout(() => tfDeleteTodo(todo.id), 300);
         });
@@ -2870,6 +3020,8 @@ function tfDeleteTodo(id) {
 
 function tfClearCompleted() {
   const count = tfTodos.filter(t => t.completed).length;
+  if (!count) return;
+  if (!confirmDelete(`Clear ${count} completed task${count !== 1 ? 's' : ''}?`)) return;
   tfTodos = tfTodos.filter(t => !t.completed);
   tfSaveTodos();
   tfRender();
@@ -2996,6 +3148,7 @@ function tfRenderDailyTasks() {
       const deleteBtn = item.querySelector('.action-btn.delete');
       if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
+          if (!confirmDelete('Delete this daily task? It will be removed from every day.')) return;
           item.classList.add('removing');
           setTimeout(() => tfDeleteDailyTask(task.id), 300);
         });
@@ -3441,6 +3594,7 @@ function tsRender() {
         const deleteBtn = item.querySelector('.action-btn.delete');
         if (deleteBtn) {
           deleteBtn.addEventListener('click', () => {
+            if (!confirmDelete('Delete this global task?')) return;
             item.classList.add('removing');
             setTimeout(() => tsDeleteTodo(todo.id), 300);
           });
@@ -3501,6 +3655,8 @@ function tsDeleteTodo(id) {
 
 function tsClearDone() {
   const count = tsTodos.filter(t => t.status === 'done').length;
+  if (!count) return;
+  if (!confirmDelete(`Clear ${count} completed task${count !== 1 ? 's' : ''}?`)) return;
   tsTodos = tsTodos.filter(t => t.status !== 'done');
   tsSaveTodos();
   tsRender();
@@ -3763,7 +3919,9 @@ const GlobalSearch = {
       const uniqueChapters = [...new Set(errors.map(e => e.chapter))];
       
       for (const chapter of uniqueChapters) {
-        if (!needle || getLevenshteinDistance(chapter, needle) <= 3) {
+        // Match substrings/subsequences first so partial queries work, then
+        // fall back to a small edit distance for typos in short queries.
+        if (!needle || this.fuzzyMatch(chapter.toLowerCase(), needle) || getLevenshteinDistance(chapter, needle) <= 3) {
           const chapterErrors = errors
             .filter(e => e.chapter === chapter)
             .sort((a, b) => new Date(b.date) - new Date(a.date));

@@ -405,9 +405,16 @@ button:disabled {
   margin: 0;
   overflow: hidden;
 }
+.exam-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  margin-top: 12px;
+}
 .exam-card {
-  margin-top: 15px;
-  padding: 12px 10px;
+  margin-top: 0;
+  padding: 8px 10px;
   background: rgba(255, 143, 63, 0.15);
   border: 2px solid rgba(255, 143, 63, 0.5);
   border-radius: 8px;
@@ -415,10 +422,18 @@ button:disabled {
   font-size: 0.8rem;
   display: flex;
   justify-content: space-between;
+  gap: 8px;
   width: 100%;
   cursor: pointer;
   transition: transform 0.2s;
 }
+.exam-card .exam-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exam-card .exam-marks { white-space: nowrap; }
 .exam-card:hover {
   transform: scale(1.02);
   background: rgba(255, 143, 63, 0.25);
