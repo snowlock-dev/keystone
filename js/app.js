@@ -93,6 +93,42 @@ function dayKey(date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// Convert a date (Date object, exact "YYYY-MM-DD" string, or full timestamp)
+// into the user's local calendar day. Date-only strings are parsed as local
+// dates so they don't shift a day west of UTC.
+function toLocalDate(value) {
+  if (value === null || value === undefined || value === '') return null;
+
+  if (value instanceof Date) {
+    if (isNaN(value.getTime())) return null;
+    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+  }
+
+  if (typeof value === "string") {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+    if (match) {
+      const year  = Number(match[1]);
+      const month = Number(match[2]) - 1;
+      const day   = Number(match[3]);
+      const d = new Date(year, month, day);
+      if (d.getFullYear() === year && d.getMonth() === month && d.getDate() === day) {
+        return d;
+      }
+      return null;
+    }
+  }
+
+  const d = new Date(value);
+  if (isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+// Value for an <input type="date">, always in the local calendar day.
+function toDateInputValue(value) {
+  const d = toLocalDate(value);
+  return d ? dayKey(d) : '';
+}
+
 function getBackupFilename() {
   const now = new Date();
   const monthShort = MONTH_NAMES_SHORT[now.getMonth()];
@@ -289,6 +325,10 @@ const Storage = {
         normalized.tracker.days = {};
 
         for (const [dayKey, day] of Object.entries(data.tracker.days)) {
+          // A null/non-object day used to throw here, which made read() fall
+          // back to an empty dataset and silently discard every valid day.
+          if (!day || typeof day !== "object") continue;
+
           normalized.tracker.days[dayKey] = { todos: [], dailyStatus: {} };
 
           // Todos
@@ -378,29 +418,50 @@ const Storage = {
   read() {
     if (this._cache) return this._cache;
 
-    try {
-      let raw = localStorage.getItem(STORAGE_KEY);
+    const tmpKey = STORAGE_KEY + "_tmp";
 
-      // Try recovering from temp backup
-      if (!raw) {
-        const tmp = localStorage.getItem(STORAGE_KEY + "_tmp");
-        if (tmp) {
-          console.warn("Recovering storage from temporary backup...");
-          localStorage.setItem(STORAGE_KEY, tmp);
-          localStorage.removeItem(STORAGE_KEY + "_tmp");
-          raw = tmp;
-        }
+    // Prefer the main key, but fall back to the temp backup when the main
+    // copy is missing *or corrupt* (e.g. an interrupted write).
+    for (const key of [STORAGE_KEY, tmpKey]) {
+      let raw = null;
+      try {
+        raw = localStorage.getItem(key);
+      } catch (err) {
+        console.error(`Keystone: could not access ${key}.`, err);
+        continue;
       }
+      if (!raw) continue;
 
-      this._cache = this._normalizeData(
-        raw ? JSON.parse(raw) : this._defaultData()
-      );
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Stored data is not an object");
+        }
 
-    } catch (err) {
-      console.error("Keystone: storage parse error. Resetting.", err);
-      this._cache = this._defaultData();
+        const normalized = this._normalizeData(parsed);
+        if (!validateData(normalized)) {
+          throw new Error("Stored data failed validation");
+        }
+
+        this._cache = normalized;
+
+        if (key === tmpKey) {
+          console.warn("Recovering storage from temporary backup...");
+          try {
+            localStorage.setItem(STORAGE_KEY, raw);
+            localStorage.removeItem(tmpKey);
+          } catch (err) {
+            console.error("Keystone: could not promote temporary backup", err);
+          }
+        }
+
+        return this._cache;
+      } catch (err) {
+        console.error(`Keystone: failed to read ${key}. Trying next source.`, err);
+      }
     }
 
+    this._cache = this._defaultData();
     return this._cache;
   },
 
@@ -434,8 +495,15 @@ const Storage = {
       console.error("Refusing to replace with invalid data");
       return false;
     }
+    const previous = this._cache;
     this._cache = normalized;
-    return this.write();
+    if (!this.write()) {
+      // Persisting failed (e.g. quota); keep the in-memory state consistent
+      // with what is actually stored.
+      this._cache = previous;
+      return false;
+    }
+    return true;
   },
 
   // -- Global Todos ------
@@ -681,10 +749,16 @@ const DOM = {
 
 function calculateDaysTill(deadline) {
   if (!deadline) return null;
+
+  const target = toLocalDate(deadline);
+  if (!target) return null;
+
   const now = new Date();
   now.setHours(0, 0, 0, 0);
-  const diffTime = new Date(deadline).getTime() - now.getTime();
-  return Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+  target.setHours(0, 0, 0, 0);
+
+  // Round instead of ceil so DST changes don't create an off-by-one day.
+  return Math.round((target.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
 }
 
 function renderDaysTill() {
@@ -1078,7 +1152,7 @@ function renderTestDashboard() {
       let contentHtml = '';
 
       if (editingTestId === t.id) {
-        const dateVal = t.date ? t.date.split('T')[0] : '';
+        const dateVal = toDateInputValue(t.date);
         contentHtml = `
           <div style="display:flex; flex-direction:column; gap:1rem;">
             <div class="form-group" style="margin-bottom:0; min-width:0;">
@@ -1155,6 +1229,10 @@ function renderTestDashboard() {
       nameInput.setSelectionRange(nameInput.value.length, nameInput.value.length);
     }
   }
+
+  // Tests drive the calendar's exam cards, so keep the calendar in sync after
+  // adding, editing, or deleting a test.
+  renderCalendar();
 }
 
 function renderTestLineChart(tests) {
@@ -1297,7 +1375,7 @@ function renderTestLineChart(tests) {
 
 // Set default date to today on load
 if (DOM.testDateInput) {
-  DOM.testDateInput.value = new Date().toISOString().split('T')[0];
+  DOM.testDateInput.value = toDateInputValue(new Date());
 }
 
 if (DOM.addTestForm) {
@@ -1341,7 +1419,7 @@ if (DOM.addTestForm) {
     DOM.testRankInput.value = '';
     
     // Reset the date picker to today after submission
-    DOM.testDateInput.value = new Date().toISOString().split('T')[0];
+    DOM.testDateInput.value = toDateInputValue(new Date());
     
     renderTestDashboard();
   });
@@ -1526,8 +1604,16 @@ function getErrorTypeColor(type) {
     case 'Silly Mistake':    return 'rgb(59, 130, 246)';
     case 'Calculation Error':return 'rgb(139, 92, 246)';
     case 'Others':           return 'rgb(107, 107, 107)';
-    default: return 'var(--muted)';
+    default: return 'rgb(107, 107, 107)';
   }
+}
+
+// Convert an rgb()/rgba() colour into rgba() with the requested opacity.
+// Appending a hex suffix to an rgb() string (e.g. `rgb(...)22`) is invalid CSS.
+function colorWithAlpha(color, alpha) {
+  const match = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(String(color));
+  if (match) return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+  return color;
 }
 
 function initErrorFilters() {
@@ -1573,6 +1659,7 @@ function initErrorFilters() {
       showToast('Error logged successfully', 'success');
       DOM.addErrorForm.reset();
       if (DOM.errorSubjectSelect) DOM.errorSubjectSelect.value = 'physics';
+      DOM.addErrorForm.querySelectorAll('[popovertarget]').forEach(syncCustomSelectTrigger);
       renderErrorLog();
     });
   }
@@ -1655,10 +1742,10 @@ function createErrorCard(e) {
       <p class="error-date">${formattedDate}</p>
       
       <div class="error-tags">
-        <span class="error-tag" style="background:${subj.color}22;color:${subj.color}">
+        <span class="error-tag" style="background:${colorWithAlpha(subj.color, 0.13)};color:${subj.color}">
           <i class="ph-fill ${subj.icon}"></i> ${subj.name}
         </span>
-        <span class="error-tag" style="background:${typeColor}22;color:${typeColor}">
+        <span class="error-tag" style="background:${colorWithAlpha(typeColor, 0.13)};color:${typeColor}">
           ${escapeHtml(e.errorType)}
         </span>
       </div>
@@ -2333,6 +2420,10 @@ function renderAll() {
 
 // BACKUP & RESTORE
 function exportData() {
+  // Notes are saved on a 500 ms debounce; flush so the export includes the
+  // most recent keystrokes instead of the previous snapshot.
+  saveNotesDebounced.flush();
+
   const payload = {
     app:        APP_NAME,
     version:    APP_VERSION,
@@ -2377,8 +2468,13 @@ function handleImportFile(file) {
         showToast("Invalid backup file format", "error");
         return;
       }
+      if (!Storage.replaceAll(parsed.data)) {
+        showToast('Failed to import backup. Your existing data was kept.', 'error');
+        return;
+      }
+      // Successful import replaces everything, so drop any pending note save
+      // that would otherwise overwrite the imported notes before reload.
       saveNotesDebounced.cancel();
-      Storage.replaceAll(parsed.data);
       checkStorageSize();
       showToast('Backup loaded successfully! Reloading…', 'success');
       setTimeout(() => location.reload(), 1000);
@@ -2956,15 +3052,33 @@ function tfDeleteDailyTask(id) {
   showToast('Daily task removed', 'neutral');
 }
 
+// Keep the visible trigger in sync with its hidden input value (e.g. after a
+// native form reset, which only restores the hidden input).
+function syncCustomSelectTrigger(trigger) {
+    const menuId = trigger.getAttribute('popovertarget');
+    const inputId = trigger.getAttribute('data-input-id');
+    const menu = menuId ? document.getElementById(menuId) : null;
+    const input = inputId ? document.getElementById(inputId) : null;
+    if (!menu || !input) return;
+
+    const selected = [...menu.querySelectorAll('button[data-value]')]
+        .find(btn => btn.dataset.value === input.value);
+    if (selected) trigger.textContent = selected.textContent.trim();
+}
+
 function initCustomDropdowns() {
     // 1. Accessibility for existing popovers
     document.querySelectorAll('[popovertarget]').forEach(trigger => {
         trigger.setAttribute('aria-haspopup', 'menu');
         trigger.setAttribute('aria-expanded', 'false');
-        
-        trigger.addEventListener('toggle', (e) => {
-            trigger.setAttribute('aria-expanded', e.newState === 'open');
-        });
+
+        // The toggle event fires on the popover, not on its trigger.
+        const menu = document.getElementById(trigger.getAttribute('popovertarget'));
+        if (menu) {
+            menu.addEventListener('toggle', (e) => {
+                trigger.setAttribute('aria-expanded', e.newState === 'open');
+            });
+        }
     });
 
     // 2. Selection Logic
@@ -2978,19 +3092,29 @@ function initCustomDropdowns() {
             
             if (input) {
                 input.value = btn.dataset.value;
-                trigger.textContent = btn.textContent;
+                trigger.textContent = btn.textContent.trim();
                 menu.hidePopover();
             }
         });
     });
+
+    // 3. Native form reset restores the hidden input but not the trigger text.
+    // Sync after the reset has actually run.
+    document.querySelectorAll('form').forEach(form => {
+        if (!form.querySelector('[popovertarget]')) return;
+        form.addEventListener('reset', () => {
+            setTimeout(() => {
+                form.querySelectorAll('[popovertarget]').forEach(syncCustomSelectTrigger);
+            }, 0);
+        });
+    });
 }
 
-// Ensure this is called properly
+// Bind once; initTaskflow() used to call this a second time, duplicating handlers.
 initCustomDropdowns();
 
 // --- INITIALIZATION --- //
 function initTaskflow() {
-  initCustomDropdowns();
   const now = new Date();
   tfSelectedYear = now.getFullYear();
   tfSelectedMonth = now.getMonth();
@@ -3753,7 +3877,7 @@ const GlobalSearch = {
       item.className = 'gs-item' + (globalIndex === this.selectedIndex ? ' selected' : '');
       item.dataset.index = globalIndex;
       item.innerHTML = `
-        <div class="gs-item-icon" style="background:${result.color}22;color:${result.color}">
+        <div class="gs-item-icon" style="background:${colorWithAlpha(result.color, 0.13)};color:${result.color}">
           <i class="ph-fill ${result.icon}"></i>
         </div>
         <div class="gs-item-info">
