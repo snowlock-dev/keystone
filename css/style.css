@@ -409,6 +409,7 @@ button:disabled {
   padding: 1.3rem;
   margin: 0;
   overflow: hidden;
+  aspect-ratio: 1.5;
 }
 .exam-list {
   display: flex;
@@ -2226,8 +2227,6 @@ body.zen-mode .clock-hint {
   .calendar-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-
-  .calendar-day { aspect-ratio: 1.5; }
 }
 
 @media (max-width: 1024px) {
@@ -2242,8 +2241,6 @@ body.zen-mode .clock-hint {
   .calendar-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-
-  .calendar-day { aspect-ratio: 1.5; }
 
   .stats-cards {
     grid-template-columns: repeat(2, 1fr);
