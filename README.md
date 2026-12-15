@@ -36,7 +36,7 @@ Then visit it on any browser (`localhost:8000`)
 
 ## Keyboard Shortcuts
 1. `Ctrl/Cmd + K`: Opens Global Search
-2. `Ctrl/Cmd + 1-5`: Jumping between sections
+2. `Alt + 1-5`: Jumping between sections
 3. `← & →`: Moving through months in calendar & days in taskflow
 4. `/`: Focuses the task input in TaskFlow
 5. `Esc`: Closes modals or kicks you out of Zen Mode

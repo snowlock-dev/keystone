@@ -2,7 +2,12 @@ const APP_NAME    = "Keystone";
 const APP_VERSION = "1";
 const STORAGE_KEY = "keystone";
 
-const _initRaw = localStorage.getItem(STORAGE_KEY) || '';
+let _initRaw = '';
+try {
+  _initRaw = localStorage.getItem(STORAGE_KEY) || '';
+} catch (err) {
+  console.error('Keystone: could not access storage on startup.', err);
+}
 const _initKB  = (new TextEncoder().encode(_initRaw).length / 1024).toFixed(2);
 
 console.log(
@@ -137,7 +142,13 @@ function getBackupFilename() {
 }
 
 function checkStorageSize() {
-  const raw = localStorage.getItem(STORAGE_KEY);
+  let raw = null;
+  try {
+    raw = localStorage.getItem(STORAGE_KEY);
+  } catch (err) {
+    console.error('Keystone: could not check storage size.', err);
+    return;
+  }
   if (!raw) return;
   
   // TextEncoder accurately converts strings to UTF-8 bytes
@@ -198,21 +209,29 @@ function confirmDelete(message) {
   return window.confirm(message);
 }
 
+function isPlainObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
 function validateData(data) {
-  if (!data) return false;
-  if (!data.tracker) return false;
-  if (!data.tracker.days || typeof data.tracker.days !== "object") return false;
+  if (!isPlainObject(data)) return false;
+  if (!isPlainObject(data.tracker)) return false;
+  if (!isPlainObject(data.tracker.days)) return false;
 
   for (const day of Object.values(data.tracker.days)) {
-    if (!day || typeof day !== "object") return false;
+    if (!isPlainObject(day)) return false;
     if (!Array.isArray(day.todos)) return false;
-    if (day.dailyStatus !== undefined && (day.dailyStatus === null || typeof day.dailyStatus !== "object")) return false;
+    if (day.todos.some(todo => !isPlainObject(todo))) return false;
+    if (day.dailyStatus !== undefined && !isPlainObject(day.dailyStatus)) return false;
   }
 
   if (!Array.isArray(data.tracker.dailyTasks)) return false;
+  if (data.tracker.dailyTasks.some(task => !isPlainObject(task))) return false;
 
   if (!Array.isArray(data.tests)) return false;
+  if (data.tests.some(test => !isPlainObject(test))) return false;
   if (!Array.isArray(data.errors)) return false;
+  if (data.errors.some(error => !isPlainObject(error))) return false;
 
   return true;
 }
@@ -338,6 +357,7 @@ const Storage = {
 
           // Todos
           if (Array.isArray(day.todos)) {
+            const seenTodoIds = new Set();
             normalized.tracker.days[dayKey].todos = day.todos
               .filter(t => t && typeof t === "object")
               .map(t => ({
@@ -346,7 +366,11 @@ const Storage = {
                 completed: !!t.completed,
                 createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
               }))
-              .filter(t => t.text.trim() !== "");
+              .filter(t => {
+                if (t.text.trim() === "" || seenTodoIds.has(t.id)) return false;
+                seenTodoIds.add(t.id);
+                return true;
+              });
           }
 
           // Per-day completion status for recurring daily tasks
@@ -365,6 +389,7 @@ const Storage = {
     // Global Todos (Taskset)
     normalized.globalTodos = [];
     if (data && Array.isArray(data.globalTodos)) {
+      const seenGlobalIds = new Set();
       normalized.globalTodos = data.globalTodos
         .filter(t => t && typeof t === "object")
         .map(t => {
@@ -381,7 +406,11 @@ const Storage = {
             createdAt: Number.isSafeInteger(t.createdAt) ? t.createdAt : Date.now()
           };
         })
-        .filter(t => t.text.trim() !== "");
+        .filter(t => {
+          if (t.text.trim() === "" || seenGlobalIds.has(t.id)) return false;
+          seenGlobalIds.add(t.id);
+          return true;
+        });
     } else {
       normalized.globalTodos = [];
     }
@@ -531,7 +560,7 @@ const Storage = {
   // -- Global Todos ------
   getGlobalTodos() { return deepClone(this.read().globalTodos || []); },
   setGlobalTodos(todos) {
-    return this.transaction(draft => { draft.globalTodos = todos; });
+    return this.transaction(draft => { draft.globalTodos = deepClone(todos); });
   },
 
   // -- Notes ------
@@ -557,7 +586,7 @@ const Storage = {
     return day ? deepClone(day.todos || []) : [];
   },
   setTodos(date, todos) {
-    return this.transaction(draft => { this._ensureDayInDraft(draft, date).todos = todos; });
+    return this.transaction(draft => { this._ensureDayInDraft(draft, date).todos = deepClone(todos); });
   },
 
   // -- Recurring Daily Tasks ------
@@ -1461,7 +1490,7 @@ if (DOM.addTestForm) {
       accuracy: metrics.accuracy,
       rank
     };
-    Storage.addTest(test);
+    if (!Storage.addTest(test)) return;
     showToast('Test logged successfully', 'success');
     DOM.addTestForm.reset();
     DOM.testTotalInput.value = 300;
@@ -1520,14 +1549,17 @@ if (DOM.testHistoryList) {
         const rankVal = rankInput ? rankInput.value.trim() : '';
         const rank = rankVal !== '' ? Math.max(1, parseInt(rankVal, 10) || 1) : null;
 
-        Storage.updateTest(id, {
+        if (!Storage.updateTest(id, {
           name,
           date: testDate.toISOString(),
           totalMarks: metrics.totalMarks,
           obtainedMarks: metrics.obtainedMarks,
           accuracy: metrics.accuracy,
           rank
-        });
+        })) {
+          renderTestDashboard();
+          return;
+        }
 
         editingTestId = null;
         renderTestDashboard();
@@ -1535,7 +1567,7 @@ if (DOM.testHistoryList) {
       }
     } else if (deleteBtn) {
       if (!confirmDelete('Delete this test?')) return;
-      Storage.removeTest(deleteBtn.dataset.id);
+      if (!Storage.removeTest(deleteBtn.dataset.id)) return;
       showToast('Test removed', 'neutral');
       renderTestDashboard();
     }
@@ -1674,6 +1706,23 @@ function colorWithAlpha(color, alpha) {
   return color;
 }
 
+function syncErrorFilterTabs() {
+  if (DOM.errorSubjectFilters) {
+    DOM.errorSubjectFilters.querySelectorAll('.filter-tab').forEach(btn => {
+      const active = btn.dataset.filter === errFilterSubject;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+  if (DOM.errorTypeFilters) {
+    DOM.errorTypeFilters.querySelectorAll('.filter-tab').forEach(btn => {
+      const active = btn.dataset.filter === errFilterType;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+  }
+}
+
 function initErrorFilters() {
   if (!DOM.errorSubjectFilters || !DOM.errorTypeFilters) return;
 
@@ -1705,14 +1754,14 @@ function initErrorFilters() {
         return;
       }
     
-      Storage.addError({
+      if (!Storage.addError({
         id: generateId(),
         date: new Date().toISOString(),
         subject,
         chapter,
         errorType,
         takeaway
-      });
+      })) return;
     
       showToast('Error logged successfully', 'success');
       DOM.addErrorForm.reset();
@@ -1723,30 +1772,30 @@ function initErrorFilters() {
   }
 
   DOM.errorSubjectFilters.innerHTML = subjectFilters.map(f => 
-    `<button class="filter-tab ${f.key === 'all' ? 'active' : ''}" data-filter="${f.key}">${f.name}</button>`
+    `<button class="filter-tab ${f.key === 'all' ? 'active' : ''}" data-filter="${f.key}" role="tab" aria-selected="${f.key === 'all' ? 'true' : 'false'}">${f.name}</button>`
   ).join('');
   
   DOM.errorTypeFilters.innerHTML = typeFilters.map(f => 
-    `<button class="filter-tab ${f.key === 'all' ? 'active' : ''}" data-filter="${f.key}">${f.name}</button>`
+    `<button class="filter-tab ${f.key === 'all' ? 'active' : ''}" data-filter="${f.key}" role="tab" aria-selected="${f.key === 'all' ? 'true' : 'false'}">${f.name}</button>`
   ).join('');
 
   DOM.errorSubjectFilters.querySelectorAll('.filter-tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      DOM.errorSubjectFilters.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
       errFilterSubject = btn.dataset.filter;
+      syncErrorFilterTabs();
       renderErrorLog();
     });
   });
 
   DOM.errorTypeFilters.querySelectorAll('.filter-tab').forEach(btn => {
     btn.addEventListener('click', () => {
-      DOM.errorTypeFilters.querySelectorAll('.filter-tab').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
       errFilterType = btn.dataset.filter;
+      syncErrorFilterTabs();
       renderErrorLog();
     });
   });
+
+  syncErrorFilterTabs();
 }
 
 let editingErrorId = null;
@@ -1929,14 +1978,14 @@ if (DOM.errorLogList) {
       const textarea = document.getElementById(`errorEditInput-${id}`);
       if (textarea) {
         const newTakeaway = textarea.value.trim();
-        Storage.updateErrorTakeaway(id, newTakeaway);
+        if (!Storage.updateErrorTakeaway(id, newTakeaway)) return;
         editingErrorId = null;
         renderErrorLog();
         showToast('Error updated', 'success');
       }
     } else if (deleteBtn) {
       if (!confirmDelete('Delete this error entry?')) return;
-      Storage.removeError(deleteBtn.dataset.id);
+      if (!Storage.removeError(deleteBtn.dataset.id)) return;
       showToast('Error removed', 'neutral');
       renderErrorLog();
     }
@@ -2588,9 +2637,26 @@ function exportData() {
 }
 
 function isValidBackup(parsed) {
-  if (!parsed || typeof parsed !== 'object') return false;
-  if (!parsed.data || typeof parsed.data !== 'object') return false;
-  if (!parsed.data.tracker || typeof parsed.data.tracker !== 'object') return false;
+  if (!isPlainObject(parsed)) return false;
+  if (!isPlainObject(parsed.data)) return false;
+  const data = parsed.data;
+
+  if (!validateData(data)) return false;
+
+  if (data.notes !== undefined) {
+    if (!isPlainObject(data.notes)) return false;
+    if (data.notes.content !== undefined && typeof data.notes.content !== 'string') return false;
+  }
+  if (data.deadline !== undefined) {
+    if (!isPlainObject(data.deadline)) return false;
+    if (data.deadline.date !== undefined && data.deadline.date !== null && typeof data.deadline.date !== 'string') return false;
+    if (data.deadline.label !== undefined && typeof data.deadline.label !== 'string') return false;
+  }
+  if (data.globalTodos !== undefined) {
+    if (!Array.isArray(data.globalTodos)) return false;
+    if (data.globalTodos.some(todo => !isPlainObject(todo))) return false;
+  }
+
   return true;
 }
 
@@ -2618,8 +2684,14 @@ function handleImportFile(file) {
         return;
       }
       // Successful import replaces everything, so drop any pending note save
-      // that would otherwise overwrite the imported notes before reload.
+      // and sync the editor with the imported notes. Otherwise the stale
+      // textarea would overwrite the imported notes during unload.
       saveNotesDebounced.cancel();
+      DOM.notesInput.value = Storage.getNotes();
+      DOM.notesSaveIndicator.textContent = 'All changes saved';
+      DOM.notesSaveIndicator.classList.remove('saving');
+      updateNotesCount();
+      renderNotesMarkdown();
       checkStorageSize();
       showToast('Backup loaded successfully! Reloading…', 'success');
       setTimeout(() => location.reload(), 1000);
@@ -2656,10 +2728,12 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
   if (e.key === 'ArrowLeft') {
-    activeSection === 'taskflow' ? tfNavigateDay(-1) : navigateCalendar(-1);
+    if (activeSection === 'taskflow') tfNavigateDay(-1);
+    else if (activeSection === 'home') navigateCalendar(-1);
   }
   if (e.key === 'ArrowRight') {
-    activeSection === 'taskflow' ? tfNavigateDay(1) : navigateCalendar(1);
+    if (activeSection === 'taskflow') tfNavigateDay(1);
+    else if (activeSection === 'home') navigateCalendar(1);
   }
 
   if (e.key === '/' && activeSection === 'taskflow' && !tfEditingId && !tsEditingId) {
@@ -2845,7 +2919,7 @@ function tfLoadTodos() {
   tfDailyTasks = Storage.getDailyTasks();
   tfDailyStatus = Storage.getDailyStatus(tfSelectedDate());
 }
-function tfSaveTodos() { Storage.setTodos(tfSelectedDate(), tfTodos); }
+function tfSaveTodos() { return Storage.setTodos(tfSelectedDate(), tfTodos); }
 function tfGetFilteredTodos() {
   switch (tfCurrentFilter) {
     case 'active': return tfTodos.filter(t => !t.completed);
@@ -2939,7 +3013,12 @@ function tfRender() {
         if (newText && newText !== todo.text) {
           const t = tfTodos.find(x => x.id === todo.id);
           if (t) t.text = newText;
-          tfSaveTodos();
+          if (!tfSaveTodos()) {
+            tfEditingId = null;
+            tfTodos = Storage.getTodos(tfSelectedDate());
+            tfRender();
+            return;
+          }
           showToast('Task updated', 'success');
         }
         tfEditingId = null;
@@ -2961,8 +3040,9 @@ function tfRender() {
       if (deleteBtn) {
         deleteBtn.addEventListener('click', () => {
           if (!confirmDelete('Delete this task?')) return;
+          const todoDate = tfSelectedDate();
           item.classList.add('removing');
-          setTimeout(() => tfDeleteTodo(todo.id), 300);
+          setTimeout(() => tfDeleteTodo(todo.id, todoDate), 300);
         });
       }
     }
@@ -2990,7 +3070,11 @@ function tfAddTodo() {
   };
 
   tfTodos.unshift(todo);
-  tfSaveTodos();
+  if (!tfSaveTodos()) {
+    tfTodos = Storage.getTodos(tfSelectedDate());
+    tfRender();
+    return;
+  }
   DOM.todoInput.value = '';
   DOM.todoInput.focus();
   tfRender();
@@ -2999,22 +3083,40 @@ function tfAddTodo() {
 
 function tfToggleTodo(id) {
   const todo = tfTodos.find(t => t.id === id);
-  if (todo) {
-    todo.completed = !todo.completed;
-    if (todo.completed) {
-      playCompletionSfx();
-      const allDone = tfTodos.length > 0 && tfTodos.every(t => t.completed);
-      if (allDone) setTimeout(play100Sfx, 250);
-    }
-    tfSaveTodos();
+  if (!todo) return;
+  todo.completed = !todo.completed;
+  if (!tfSaveTodos()) {
+    tfTodos = Storage.getTodos(tfSelectedDate());
     tfRender();
+    return;
   }
+  if (todo.completed) {
+    playCompletionSfx();
+    const allDone = tfTodos.length > 0 && tfTodos.every(t => t.completed);
+    if (allDone) setTimeout(play100Sfx, 250);
+  }
+  tfRender();
 }
 
-function tfDeleteTodo(id) {
-  tfTodos = tfTodos.filter(t => t.id !== id);
-  tfSaveTodos();
-  tfRender();
+function tfDeleteTodo(id, date = tfSelectedDate()) {
+  const targetDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const isCurrentDay = dayKey(targetDate) === dayKey(tfSelectedDate());
+  const todos = isCurrentDay ? tfTodos : Storage.getTodos(targetDate);
+  const nextTodos = todos.filter(t => t.id !== id);
+  if (nextTodos.length === todos.length) return;
+
+  if (!Storage.setTodos(targetDate, nextTodos)) {
+    if (isCurrentDay) {
+      tfTodos = Storage.getTodos(tfSelectedDate());
+      tfRender();
+    }
+    return;
+  }
+
+  if (isCurrentDay) {
+    tfTodos = nextTodos;
+    tfRender();
+  }
   showToast('Task removed', 'neutral');
 }
 
@@ -3023,7 +3125,11 @@ function tfClearCompleted() {
   if (!count) return;
   if (!confirmDelete(`Clear ${count} completed task${count !== 1 ? 's' : ''}?`)) return;
   tfTodos = tfTodos.filter(t => !t.completed);
-  tfSaveTodos();
+  if (!tfSaveTodos()) {
+    tfTodos = Storage.getTodos(tfSelectedDate());
+    tfRender();
+    return;
+  }
   tfRender();
   showToast(`${count} task${count !== 1 ? 's' : ''} cleared`, 'neutral');
 }
@@ -3219,6 +3325,31 @@ function syncCustomSelectTrigger(trigger) {
     if (selected) trigger.textContent = selected.textContent.trim();
 }
 
+function positionSelectMenuFallback(trigger, menu) {
+    const supportsAnchorPositioning = typeof CSS !== 'undefined'
+        && typeof CSS.supports === 'function'
+        && CSS.supports('anchor-name: --a')
+        && CSS.supports('position-anchor: --a');
+    if (supportsAnchorPositioning) return;
+
+    const triggerRect = trigger.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const gap = 8;
+    let top = triggerRect.bottom + gap;
+    if (top + menuRect.height > window.innerHeight - gap) {
+        top = Math.max(gap, triggerRect.top - menuRect.height - gap);
+    }
+    let left = triggerRect.left;
+    if (left + menuRect.width > window.innerWidth - gap) {
+        left = Math.max(gap, window.innerWidth - menuRect.width - gap);
+    }
+
+    menu.style.marginTop = '0';
+    menu.style.transform = 'none';
+    menu.style.top = `${top}px`;
+    menu.style.left = `${left}px`;
+}
+
 function initCustomDropdowns() {
     // 1. Accessibility for existing popovers
     document.querySelectorAll('[popovertarget]').forEach(trigger => {
@@ -3229,7 +3360,9 @@ function initCustomDropdowns() {
         const menu = document.getElementById(trigger.getAttribute('popovertarget'));
         if (menu) {
             menu.addEventListener('toggle', (e) => {
-                trigger.setAttribute('aria-expanded', e.newState === 'open');
+                const isOpen = e.newState === 'open';
+                trigger.setAttribute('aria-expanded', isOpen);
+                if (isOpen) positionSelectMenuFallback(trigger, menu);
             });
         }
     });
@@ -3389,7 +3522,7 @@ document.addEventListener('fullscreenchange', () => {
 
 // --- Global Todo / Kanban Logic ---
 function tsLoadTodos() { tsTodos = Storage.getGlobalTodos(); }
-function tsSaveTodos() { Storage.setGlobalTodos(tsTodos); }
+function tsSaveTodos() { return Storage.setGlobalTodos(tsTodos); }
 
 function tsRender() {
   const todoItems = tsTodos.filter(t => t.status === 'todo');
@@ -3539,15 +3672,18 @@ function tsRender() {
                   tsTodos.push(draggedTodo);
                 }
 
-                if (newStatus === 'done' && oldStatus !== 'done') {
-                  playCompletionSfx();
-                  showToast('Task completed & reordered', 'success');
+                if (!tsSaveTodos()) {
+                  tsLoadTodos();
+                  tsRender();
                 } else {
-                  showToast('Task reordered', 'success');
+                  if (newStatus === 'done' && oldStatus !== 'done') {
+                    playCompletionSfx();
+                    showToast('Task completed & reordered', 'success');
+                  } else {
+                    showToast('Task reordered', 'success');
+                  }
+                  tsRender();
                 }
-
-                tsSaveTodos();
-                tsRender();
               }
             }
           }
@@ -3572,7 +3708,12 @@ function tsRender() {
           if (newText && newText !== todo.text) {
             const t = tsTodos.find(x => x.id === todo.id);
             if (t) t.text = newText;
-            tsSaveTodos();
+            if (!tsSaveTodos()) {
+              tsEditingId = null;
+              tsLoadTodos();
+              tsRender();
+              return;
+            }
             showToast('Global task updated', 'success');
           }
           tsEditingId = null;
@@ -3622,7 +3763,11 @@ function tsAddTodo() {
   };
 
   tsTodos.unshift(todo);
-  tsSaveTodos();
+  if (!tsSaveTodos()) {
+    tsLoadTodos();
+    tsRender();
+    return;
+  }
   DOM.globalTodoInput.value = '';
   DOM.globalTodoInput.focus();
   tsRender();
@@ -3631,7 +3776,11 @@ function tsAddTodo() {
 
 function tsDeleteTodo(id) {
   tsTodos = tsTodos.filter(t => t.id !== id);
-  tsSaveTodos();
+  if (!tsSaveTodos()) {
+    tsLoadTodos();
+    tsRender();
+    return;
+  }
   tsRender();
   showToast('Global task removed', 'neutral');
 }
@@ -3641,7 +3790,11 @@ function tsClearDone() {
   if (!count) return;
   if (!confirmDelete(`Clear ${count} completed task${count !== 1 ? 's' : ''}?`)) return;
   tsTodos = tsTodos.filter(t => t.status !== 'done');
-  tsSaveTodos();
+  if (!tsSaveTodos()) {
+    tsLoadTodos();
+    tsRender();
+    return;
+  }
   tsRender();
   showToast(`${count} completed task${count !== 1 ? 's' : ''} cleared`, 'neutral');
 }
@@ -3720,6 +3873,12 @@ function initTaskset() {
         tsTodos.push(draggedTodo);
       }
 
+      if (!tsSaveTodos()) {
+        tsLoadTodos();
+        tsRender();
+        return;
+      }
+
       if (newStatus === 'done' && oldStatus !== 'done') {
         playCompletionSfx();
         showToast('Task completed & reordered', 'success');
@@ -3727,7 +3886,6 @@ function initTaskset() {
         showToast('Task reordered', 'success');
       }
 
-      tsSaveTodos();
       tsRender();
     });
   });
@@ -3910,13 +4068,14 @@ const GlobalSearch = {
             type: 'chapter',
             title: chapter,
             subtitle: `${chapterErrors.length} error${chapterErrors.length !== 1 ? 's' : ''}`,
-            icon: 'ph-book-bookmark',
+            icon: 'ph-fill ph-book-bookmark',
             color: 'rgb(107, 107, 107)',
             searchText,
             action: () => {
               switchSection('errors');
               errFilterSubject = 'all';
               errFilterType = 'all';
+              syncErrorFilterTabs();
               renderErrorLog();
               
               setTimeout(() => {
@@ -3947,13 +4106,14 @@ const GlobalSearch = {
             type: 'error',
             title: err.chapter,
             subtitle: subj.name + ' · ' + err.errorType + ' · ' + dateLabel,
-            icon: subj.icon,
+            icon: `ph-fill ${subj.icon}`,
             color: subj.color,
             searchText,
             action: () => {
               switchSection('errors');
               errFilterSubject = 'all';
               errFilterType = 'all';
+              syncErrorFilterTabs();
               renderErrorLog();
               
               setTimeout(() => {
@@ -4015,7 +4175,7 @@ const GlobalSearch = {
       item.dataset.index = globalIndex;
       item.innerHTML = `
         <div class="gs-item-icon" style="background:${colorWithAlpha(result.color, 0.13)};color:${result.color}">
-          <i class="ph-fill ${result.icon}"></i>
+          <i class="${result.icon}"></i>
         </div>
         <div class="gs-item-info">
           <div class="gs-item-title">${this.highlight(result.title, result.searchText)}</div>
@@ -4140,6 +4300,7 @@ window.addEventListener('storage', (e) => {
   tsLoadTodos();
 
   // Re-render everything
+  renderDaysTill();
   renderAll();
   tfRender();
   tsRender();

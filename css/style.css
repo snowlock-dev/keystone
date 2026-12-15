@@ -408,8 +408,7 @@ button:disabled {
   background: var(--surface); 
   padding: 1.3rem;
   margin: 0;
-  overflow: hidden;
-  aspect-ratio: 1.5;
+  min-height: 150px;
 }
 .exam-list {
   display: flex;
@@ -1416,7 +1415,7 @@ button:disabled {
 
 .stats-cards { 
   display: grid; 
-  grid-template-columns: repeat(4, 1fr); 
+  grid-template-columns: repeat(3, 1fr);
   gap: 1.5rem; 
   margin-bottom: 2rem; 
 }
@@ -1587,12 +1586,6 @@ body.zen-mode .clock-hint {
   transition: border-color 0.2s;
 }
 
-#errorSubjectTrigger { anchor-name: --error-subject-anchor; }
-#errorTypeTrigger { anchor-name: --error-type-anchor; }
-
-#errorSubjectMenu { position-anchor: --error-subject-anchor; }
-#errorTypeMenu { position-anchor: --error-type-anchor; }
-
 .select-menu {
   background: var(--surface);
   border: 2px solid var(--border);
@@ -1604,8 +1597,24 @@ body.zen-mode .clock-hint {
 
   position: fixed;
   inset: auto;
-  top: anchor(bottom);
-  left: anchor(left);
+  /* Fallback placement when CSS anchor positioning is unavailable. */
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+@supports (anchor-name: --a) and (position-anchor: --a) {
+  #errorSubjectTrigger { anchor-name: --error-subject-anchor; }
+  #errorTypeTrigger { anchor-name: --error-type-anchor; }
+
+  #errorSubjectMenu { position-anchor: --error-subject-anchor; }
+  #errorTypeMenu { position-anchor: --error-type-anchor; }
+
+  .select-menu {
+    top: anchor(bottom);
+    left: anchor(left);
+    transform: none;
+  }
 }
 
 .select-menu button {
@@ -1905,7 +1914,7 @@ body.zen-mode .clock-hint {
   color: var(--fg);
   letter-spacing: -0.03em;
   margin-bottom: 0.75rem;
-  padding-right: 3rem; 
+  padding-right: 7rem;
   line-height: 1.2;
 }
 
