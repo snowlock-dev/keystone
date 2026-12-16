@@ -213,20 +213,43 @@ function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Day keys are used as object properties and split into date parts elsewhere,
+// so only real local calendar days in YYYY-MM-DD form are accepted.
+function isValidDayKey(key) {
+  return typeof key === "string" && DAY_KEY_RE.test(key) && toLocalDate(key) !== null;
+}
+
 function validateData(data) {
   if (!isPlainObject(data)) return false;
   if (!isPlainObject(data.tracker)) return false;
   if (!isPlainObject(data.tracker.days)) return false;
 
-  for (const day of Object.values(data.tracker.days)) {
+  for (const [key, day] of Object.entries(data.tracker.days)) {
+    if (!isValidDayKey(key)) return false;
     if (!isPlainObject(day)) return false;
     if (!Array.isArray(day.todos)) return false;
-    if (day.todos.some(todo => !isPlainObject(todo))) return false;
-    if (day.dailyStatus !== undefined && !isPlainObject(day.dailyStatus)) return false;
+    if (day.todos.some(todo =>
+      !isPlainObject(todo) ||
+      (todo.id !== undefined && typeof todo.id !== "string") ||
+      (todo.text !== undefined && typeof todo.text !== "string") ||
+      (todo.completed !== undefined && typeof todo.completed !== "boolean") ||
+      (todo.createdAt !== undefined && !Number.isSafeInteger(todo.createdAt))
+    )) return false;
+    if (day.dailyStatus !== undefined) {
+      if (!isPlainObject(day.dailyStatus)) return false;
+      if (Object.values(day.dailyStatus).some(value => typeof value !== "boolean")) return false;
+    }
   }
 
   if (!Array.isArray(data.tracker.dailyTasks)) return false;
-  if (data.tracker.dailyTasks.some(task => !isPlainObject(task))) return false;
+  if (data.tracker.dailyTasks.some(task =>
+    !isPlainObject(task) ||
+    (task.id !== undefined && typeof task.id !== "string") ||
+    (task.text !== undefined && typeof task.text !== "string") ||
+    (task.createdAt !== undefined && !Number.isSafeInteger(task.createdAt))
+  )) return false;
 
   if (!Array.isArray(data.tests)) return false;
   if (data.tests.some(test => !isPlainObject(test))) return false;
@@ -308,8 +331,13 @@ const Storage = {
 
     // Deadline
     if (data.deadline && typeof data.deadline === "object") {
+      // Store a plain calendar day so <input type="date"> always receives a
+      // compatible value, even if an older backup used a full timestamp.
+      const deadlineDate = typeof data.deadline.date === "string"
+        ? toLocalDate(data.deadline.date)
+        : null;
       normalized.deadline = {
-        date: typeof data.deadline.date === "string" ? data.deadline.date : null,
+        date: deadlineDate ? dayKey(deadlineDate) : null,
         label: typeof data.deadline.label === "string" ? data.deadline.label : 'Until deadline'
       };
     }
@@ -348,17 +376,20 @@ const Storage = {
       if (data.tracker.days && typeof data.tracker.days === "object") {
         normalized.tracker.days = {};
 
-        for (const [dayKey, day] of Object.entries(data.tracker.days)) {
+        for (const [key, day] of Object.entries(data.tracker.days)) {
+          // Ignore malformed day keys (including "__proto__") instead of
+          // letting them create broken Taskflow state or mutate prototypes.
+          if (!isValidDayKey(key)) continue;
           // A null/non-object day used to throw here, which made read() fall
           // back to an empty dataset and silently discard every valid day.
           if (!day || typeof day !== "object") continue;
 
-          normalized.tracker.days[dayKey] = { todos: [], dailyStatus: {} };
+          normalized.tracker.days[key] = { todos: [], dailyStatus: {} };
 
           // Todos
           if (Array.isArray(day.todos)) {
             const seenTodoIds = new Set();
-            normalized.tracker.days[dayKey].todos = day.todos
+            normalized.tracker.days[key].todos = day.todos
               .filter(t => t && typeof t === "object")
               .map(t => ({
                 id:       safeId(t.id),
@@ -378,7 +409,7 @@ const Storage = {
             for (const [taskId, completed] of Object.entries(day.dailyStatus)) {
               const mappedId = dailyIdMap.get(taskId) || (SAFE_ID_RE.test(taskId) ? taskId : null);
               if (mappedId && validDailyIds.has(mappedId) && completed === true) {
-                normalized.tracker.days[dayKey].dailyStatus[mappedId] = true;
+                normalized.tracker.days[key].dailyStatus[mappedId] = true;
               }
             }
           }
@@ -1076,8 +1107,11 @@ function handleNotesClear() {
   notesClearConfirm = false;
   DOM.notesClearBtn.classList.remove('confirm');
   DOM.notesClearBtn.innerHTML = '<i class="ph ph-trash"></i>';
+  if (!Storage.clearNotes()) {
+    showToast('Failed to clear notes', 'error');
+    return;
+  }
   DOM.notesInput.value = '';
-  Storage.clearNotes();
   DOM.notesSaveIndicator.textContent = 'All changes saved';
   DOM.notesSaveIndicator.classList.remove('saving');
   updateNotesCount();
@@ -1105,16 +1139,32 @@ DOM.notesInput.addEventListener('blur', () => {
   renderNotesMarkdown();
 });
 
-// Clicking the markdown preview should focus the textarea
-DOM.notesPreview.addEventListener('click', () => {
+// Enter edit mode from the preview, whether clicked or activated by keyboard.
+function enterNotesEdit() {
   notesWrapper.classList.add('editing');
   requestAnimationFrame(() => {
     DOM.notesInput.focus();
   });
+}
+
+DOM.notesPreview.addEventListener('click', enterNotesEdit);
+DOM.notesPreview.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault();
+    enterNotesEdit();
+  }
 });
 
 DOM.notesInput.addEventListener('keydown', (e) => {
-  if (e.key !== 'Tab') return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    notesWrapper.classList.remove('editing');
+    renderNotesMarkdown();
+    DOM.notesPreview.focus();
+    return;
+  }
+  // Let Shift+Tab move focus out of the editor; plain Tab inserts spaces.
+  if (e.key !== 'Tab' || e.shiftKey) return;
   e.preventDefault();
   const ta = DOM.notesInput;
   const start = ta.selectionStart, end = ta.selectionEnd;
@@ -1872,6 +1922,11 @@ function renderErrorLog() {
   if (errFilterSubject !== 'all') errors = errors.filter(e => e.subject === errFilterSubject);
   if (errFilterType !== 'all') errors = errors.filter(e => e.errorType === errFilterType);
 
+  // Drop edit mode if the error being edited is no longer visible.
+  if (editingErrorId && !errors.some(e => e.id === editingErrorId)) {
+    editingErrorId = null;
+  }
+
   DOM.errorLogList.innerHTML = '';
   
   if (errors.length === 0) {
@@ -2541,6 +2596,8 @@ document.addEventListener('keydown', (e) => {
   if (!DOM.pdfOverlay || !DOM.pdfOverlay.classList.contains('open')) return;
 
   if (e.key === 'Escape') {
+    e.preventDefault();
+    e.stopPropagation();
     closePdfPreview();
     return;
   }
@@ -2694,7 +2751,9 @@ function handleImportFile(file) {
       renderNotesMarkdown();
       checkStorageSize();
       showToast('Backup loaded successfully! Reloading…', 'success');
-      setTimeout(() => location.reload(), 1000);
+      // Reload immediately; in-memory collections still hold the old data and
+      // interacting with them could overwrite the imported backup.
+      location.reload();
     } catch (err) {
       console.error(err);
       showToast('Error reading JSON file', 'error');
@@ -2715,12 +2774,25 @@ DOM.importFileInput.addEventListener('change', (e) => {
 
 
 // -- KEYBOARD SHORTCUTS -- //
+function isModalOpen() {
+  const pdfOpen = !!(DOM.pdfOverlay && DOM.pdfOverlay.classList.contains('open'));
+  const searchOpen = typeof GlobalSearch !== 'undefined' && GlobalSearch.isOpen;
+  return pdfOpen || searchOpen;
+}
+
 window.addEventListener('keydown', (e) => {
+  // Modals own the keyboard while they are open (Escape/Tab/arrows).
+  if (isModalOpen()) return;
+
   // Alt+1-5 switches sections without hijacking the browser's Ctrl/Cmd+1-5
-  // tab-switching shortcuts.
-  if (e.altKey && !e.ctrlKey && !e.metaKey && KEYBOARD_SHORTCUTS[e.key]) {
+  // tab-switching shortcuts. Match e.code because macOS Option+1 produces
+  // characters like "¡" instead of "1" in e.key.
+  const sectionShortcut = e.altKey && !e.ctrlKey && !e.metaKey && e.code && e.code.startsWith('Digit')
+    ? KEYBOARD_SHORTCUTS[e.code.slice(5)]
+    : null;
+  if (sectionShortcut) {
     e.preventDefault();
-    switchSection(KEYBOARD_SHORTCUTS[e.key]);
+    switchSection(sectionShortcut);
     return;
   }
 
@@ -3508,7 +3580,7 @@ if (DOM.tasksetClockSection) {
 }
 
 window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && isZenMode) {
+  if (e.key === 'Escape' && isZenMode && !isModalOpen()) {
     tsToggleZenMode();
   }
 });
@@ -3602,16 +3674,40 @@ function tsRender() {
       // Touch Drag and Drop Support
       let touchGhost = null;
       let startX = 0, startY = 0;
+      let touchActive = false;
+      let ignoreTouch = false;
+
+      const cleanupTouchDrag = () => {
+        item.classList.remove('dragging');
+        document.querySelectorAll('.kanban-column').forEach(c => c.classList.remove('drag-over'));
+        if (touchGhost) {
+          touchGhost.remove();
+          touchGhost = null;
+        }
+      };
 
       item.addEventListener('touchstart', (e) => {
-        if (e.target.closest('.todo-actions') || e.target.closest('input')) return;
+        // Interactive controls should receive normal taps/scrolls, never drag.
+        if (e.target.closest('.todo-actions') || e.target.closest('input')) {
+          ignoreTouch = true;
+          touchActive = false;
+          return;
+        }
+        ignoreTouch = false;
         const touch = e.touches[0];
+        if (!touch) {
+          touchActive = false;
+          return;
+        }
+        touchActive = true;
         startX = touch.clientX;
         startY = touch.clientY;
       }, { passive: true });
 
       item.addEventListener('touchmove', (e) => {
+        if (ignoreTouch || !touchActive) return;
         const touch = e.touches[0];
+        if (!touch) return;
         const dx = touch.clientX - startX;
         const dy = touch.clientY - startY;
 
@@ -3641,6 +3737,15 @@ function tsRender() {
       }, { passive: false });
 
       item.addEventListener('touchend', (e) => {
+        const ignored = ignoreTouch;
+        ignoreTouch = false;
+        touchActive = false;
+
+        if (ignored) {
+          cleanupTouchDrag();
+          return;
+        }
+
         item.classList.remove('dragging');
         document.querySelectorAll('.kanban-column').forEach(c => c.classList.remove('drag-over'));
 
@@ -3691,6 +3796,12 @@ function tsRender() {
           touchGhost.remove();
           touchGhost = null;
         }
+      });
+
+      item.addEventListener('touchcancel', () => {
+        ignoreTouch = false;
+        touchActive = false;
+        cleanupTouchDrag();
       });
 
       if (tsEditingId === todo.id) {
@@ -3910,15 +4021,57 @@ const GlobalSearch = {
     DOM.gsOverlay.addEventListener('click', (e) => {
       if (e.target === DOM.gsOverlay) this.close();
     });
+
+    // Document-level handling so Escape and Tab keep working even if focus
+    // leaves the search input.
+    document.addEventListener('keydown', (e) => {
+      if (!this.isOpen) return;
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.close();
+        return;
+      }
+
+      if (e.key !== 'Tab') return;
+
+      const focusables = [...DOM.gsOverlay.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )].filter(el => el.offsetParent !== null);
+
+      if (focusables.length === 0) {
+        e.preventDefault();
+        return;
+      }
+
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+
+      if (!DOM.gsOverlay.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
+      } else if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    });
   },
 
   open() {
     if (this.isOpen) return;
     this.isOpen = true;
     DOM.gsOverlay.classList.add('active');
+    DOM.gsOverlay.setAttribute('aria-hidden', 'false');
+    const layout = document.querySelector('.layout');
+    if (layout) layout.inert = true;
     DOM.gsInput.value = '';
     this.selectedIndex = 0;
     this.currentResults = [];
+    this.resetModeBadge();
     this.renderResults();
     
     requestAnimationFrame(() => {
@@ -3932,11 +4085,21 @@ const GlobalSearch = {
     if (!this.isOpen) return;
     this.isOpen = false;
     DOM.gsOverlay.classList.remove('active');
+    DOM.gsOverlay.setAttribute('aria-hidden', 'true');
+    const layout = document.querySelector('.layout');
+    if (layout) layout.inert = false;
     DOM.gsInput.blur();
   },
 
   toggle() {
     this.isOpen ? this.close() : this.open();
+  },
+
+  resetModeBadge() {
+    DOM.gsModeBadge.textContent = '';
+    DOM.gsModeBadge.style.background = '';
+    DOM.gsModeBadge.style.color = '';
+    DOM.gsModeBadge.classList.remove('active');
   },
 
   // --- Fuzzy match: substring or subsequence ---
@@ -3967,6 +4130,16 @@ const GlobalSearch = {
     const raw = DOM.gsInput.value.trim();
     const query = raw.toLowerCase();
 
+    // Clearing the field returns to the empty hint instead of matching
+    // everything (fuzzyMatch("", ...) would otherwise return true).
+    if (!raw) {
+      this.currentResults = [];
+      this.selectedIndex = 0;
+      this.resetModeBadge();
+      this.renderResults();
+      return;
+    }
+
     // Parse bangs: !t --> tasks only, !e --> errors only
     let mode = 'all';
     let searchText = query;
@@ -3978,7 +4151,7 @@ const GlobalSearch = {
     }
 
     // Update mode badge
-    DOM.gsModeBadge.classList.remove('active');
+    this.resetModeBadge();
     if (mode === 'tasks') {
       DOM.gsModeBadge.textContent = 'Tasks';
       DOM.gsModeBadge.style.background = 'rgba(139,92,246,.15)';
@@ -4019,10 +4192,10 @@ const GlobalSearch = {
       // Daily todos across ALL days
       const days = Storage.read().tracker.days;
       for (const [dKey, day] of Object.entries(days)) {
-        if (!Array.isArray(day.todos)) continue;
-        const parts = dKey.split('-').map(Number);
-        const y = parts[0], m = parts[1] - 1, d = parts[2];
-        const dateObj = new Date(y, m, d);
+        if (!isValidDayKey(dKey) || !Array.isArray(day.todos)) continue;
+        const dateObj = toLocalDate(dKey);
+        if (!dateObj) continue;
+        const y = dateObj.getFullYear(), m = dateObj.getMonth(), d = dateObj.getDate();
         const dateLabel = dateObj.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
         const isToday = dayKey(new Date()) === dKey;
 
@@ -4248,6 +4421,7 @@ const GlobalSearch = {
       this.selectResult();
     } else if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopPropagation();
       this.close();
     }
   },
@@ -4277,14 +4451,14 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('storage', (e) => {
   if (e.key !== STORAGE_KEY) return;
 
+  // Invalidate the cache and re-read storage before refreshing any UI, so
+  // Global Search sees the data another tab just wrote.
+  Storage._cache = null;
+  Storage.read();
+
   if (GlobalSearch.isOpen) {
     GlobalSearch.handleInput();
   }
-
-  // Invalidate the cache to force a fresh read from localStorage
-  Storage._cache = null;
-
-  Storage.read();
 
   // Update notes from other tab only if the user is not actively editing
   if (!saveNotesDebounced.isPending()) {
