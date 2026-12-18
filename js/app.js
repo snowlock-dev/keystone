@@ -4231,7 +4231,7 @@ const GlobalSearch = {
       for (const chapter of uniqueChapters) {
         // Match substrings/subsequences first so partial queries work, then
         // fall back to a small edit distance for typos in short queries.
-        if (!needle || this.fuzzyMatch(chapter.toLowerCase(), needle) || getLevenshteinDistance(chapter, needle) <= 3) {
+        if (this.fuzzyMatch(chapter.toLowerCase(), needle) || getLevenshteinDistance(chapter, needle) <= 3) {
           const chapterErrors = errors
             .filter(e => e.chapter === chapter)
             .sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -4442,6 +4442,12 @@ GlobalSearch.init();
 // Ctrl+K / Cmd+K shortcut
 window.addEventListener('keydown', (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    // The PDF preview owns the keyboard while it is open, so don't open
+    // Global Search on top of it.
+    if (DOM.pdfOverlay && DOM.pdfOverlay.classList.contains('open')) {
+      e.preventDefault();
+      return;
+    }
     e.preventDefault();
     e.stopPropagation(); // Prevents browser from stealing focus after executing
     GlobalSearch.toggle();
