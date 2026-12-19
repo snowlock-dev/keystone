@@ -2552,6 +2552,11 @@ body.zen-mode .clock-hint {
 }
 
 /* Kanban Board */
+.kanban-nav-btns {
+  display: flex;
+  gap: 0.5rem;
+}
+
 .kanban-board {
   display: flex;
   gap: 1.5rem;
@@ -2650,6 +2655,9 @@ body.zen-mode .clock-hint {
 }
 
 @media (max-width: 1024px) {
+  .kanban-nav-btns {
+    display: none;
+  }
   .kanban-board {
     flex-direction: column;
     overflow-x: visible;
