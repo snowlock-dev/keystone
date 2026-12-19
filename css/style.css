@@ -390,13 +390,14 @@ button:disabled {
 
 .calendar-grid {
   display: grid; 
-  grid-template-columns: repeat(4, 1fr); 
+  grid-template-columns: repeat(4, minmax(0, 1fr)); 
   grid-auto-rows: max-content; 
   gap: 1.5rem;
   align-content: start; 
 }
 
 .calendar-day {
+  min-width: 0;
   display: flex; 
   flex-direction: column; 
   align-items: flex-start; 
@@ -2241,7 +2242,7 @@ body.zen-mode .clock-hint {
 
 @media (max-width: 1280px) {
   .calendar-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2255,7 +2256,7 @@ body.zen-mode .clock-hint {
   }
 
   .calendar-grid {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .stats-cards {
@@ -2265,7 +2266,7 @@ body.zen-mode .clock-hint {
 
 @media (max-width: 1000px) {
   .calendar-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2353,7 +2354,7 @@ body.zen-mode .clock-hint {
   }
 
   .calendar-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
   }
 
