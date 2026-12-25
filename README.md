@@ -34,6 +34,21 @@ It was built to bring together task management,  notes, and analytics into one w
 2. Locally: Clone the repo and start a http server (`python -m http.server 8000`). 
 Then visit it on any browser (`localhost:8000`)
 
+## Privacy & Data
+
+Keystone is local-first. Everything you enter (tasks, notes, tests, errors, and
+your deadline) is stored only in your browser's `localStorage` under the key
+`keystone`. There is no backend, account system, analytics, or telemetry, and
+nothing is sent to a server.
+
+- Clearing your browser's site data, or switching browsers/devices, will remove
+  access to your data. Use the JSON export/import buttons to back it up or move
+  it.
+- JSON backups are written in plaintext and contain all of your data (including
+  notes and error logs). Store and share them carefully.
+- The hosted site only serves the app's runtime files; documentation and audit
+  files are excluded from deployment.
+
 ## Keyboard Shortcuts
 1. `Ctrl/Cmd + K`: Opens Global Search
 2. `Alt + 1-5`: Jumping between sections

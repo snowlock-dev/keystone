@@ -5,7 +5,18 @@
     "ignore": [
       "firebase.json",
       "**/.*",
-      "**/node_modules/**"
+      "**/.*/**",
+      "**/node_modules/**",
+      "**/.git/**",
+      ".git",
+      ".git/**",
+      ".firebase/**",
+      "README.md",
+      "LICENSE",
+      "**/*.md",
+      ".track/**",
+      "assets/image.png",
+      "assets/og-image.png"
     ],
     "rewrites": [
       {
